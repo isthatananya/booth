@@ -48,7 +48,8 @@ export default defineSchema({
     wordsChangedShare: v.optional(v.number()), // set when final
     delayMs: v.number(), // ASR receive -> caption write, latest version
     micLeftAt: v.optional(v.number()), // speaker clock, ms: when the window's last sample left the mic
-    e2eMs: v.optional(v.number()), // true end-to-end: listener render time - micLeftAt (first final render)
+    e2eMs: v.optional(v.number()), // true end-to-end: listener render time - micLeftAt (first render of the caption)
+    finalE2eMs: v.optional(v.number()), // same, at the render of the final text
     renderedAt: v.optional(v.number()), // listener clock, ms, when e2eMs was measured
     model: v.string(), // exact served model id
   })

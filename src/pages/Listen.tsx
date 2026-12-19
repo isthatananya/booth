@@ -120,20 +120,26 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
   const caps = useQuery(api.captions.forRoom, { roomId, lang, mode });
   const reportRender = useMutation(api.captions.reportRender);
   const end = useRef<HTMLDivElement>(null);
-  const reported = useRef<Set<string>>(new Set());
+  const reportedFirst = useRef<Set<string>>(new Set());
+  const reportedFinal = useRef<Set<string>>(new Set());
   // Block body on purpose: scrollIntoView can return a Promise, which an
   // effect must never return as its cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [caps]);
-  // True end-to-end: when a final caption first renders here, report the
-  // browser-clock difference from the moment its audio window left the mic.
+  // True end-to-end: report the browser-clock difference from the moment the
+  // window's audio left the mic to the moment its caption renders here — once
+  // for the first render (draft or final) and once for the final text.
   useEffect(() => {
     if (!caps) return;
     for (const c of caps) {
-      if (c.final && c.micLeftAt != null && c.e2eMs == null && !reported.current.has(c._id)) {
-        reported.current.add(c._id);
-        void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt });
+      if (c.micLeftAt == null) continue;
+      if (c.e2eMs == null && !reportedFirst.current.has(c._id)) {
+        reportedFirst.current.add(c._id);
+        void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt, final: c.final });
+      } else if (c.final && c.finalE2eMs == null && !reportedFinal.current.has(c._id)) {
+        reportedFinal.current.add(c._id);
+        void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt, final: true });
       }
     }
   }, [caps, reportRender]);

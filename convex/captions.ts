@@ -80,18 +80,23 @@ export const write = internalMutation({
   },
 });
 
-// Called by a listener tab the moment a final caption renders: e2eMs is the
-// browser clock difference from when the window's last sample left the mic
-// (micLeftAt, stamped by the speaker page) to now. First render wins.
+// Called by a listener tab when a caption renders: e2eMs is the browser clock
+// difference from when the window's last sample left the mic (micLeftAt,
+// stamped by the speaker page) to now. The first render of the row (draft or
+// final) is the headline number; the render of the final text is kept too.
 export const reportRender = mutation({
-  args: { captionId: v.id("captions"), e2eMs: v.number() },
-  handler: async (ctx, { captionId, e2eMs }) => {
+  args: { captionId: v.id("captions"), e2eMs: v.number(), final: v.boolean() },
+  handler: async (ctx, { captionId, e2eMs, final }) => {
     const c = await ctx.db.get(captionId);
-    if (!c || !c.final || c.e2eMs != null) return;
-    await ctx.db.patch(captionId, {
-      e2eMs: Math.max(0, Math.min(60_000, Math.round(e2eMs))),
-      renderedAt: Date.now(),
-    });
+    if (!c) return;
+    const ms = Math.max(0, Math.min(60_000, Math.round(e2eMs)));
+    const patch: { e2eMs?: number; renderedAt?: number; finalE2eMs?: number } = {};
+    if (c.e2eMs == null) {
+      patch.e2eMs = ms;
+      patch.renderedAt = Date.now();
+    }
+    if (final && c.finalE2eMs == null) patch.finalE2eMs = ms;
+    if (Object.keys(patch).length) await ctx.db.patch(captionId, patch);
   },
 });
 
@@ -116,6 +121,7 @@ export const forRoom = query({
         delayMs: r.delayMs,
         micLeftAt: r.micLeftAt ?? null,
         e2eMs: r.e2eMs ?? null,
+        finalE2eMs: r.finalE2eMs ?? null,
         model: r.model,
         revisions: r.revisions,
       }));
@@ -136,11 +142,14 @@ export const stats = query({
       .query("captions")
       .withIndex("by_room_seq", (q) => q.eq("roomId", roomId))
       .order("desc")
-      .take(60);
+      .take(120);
     const fast = rows.filter((r) => r.mode === "fast").slice(0, 20);
     const d = fast.map((r) => r.delayMs).sort((a, b) => a - b);
-    // True end-to-end: mic-leave stamp -> listener render, measured in the listener tab.
-    const e2e = fast.filter((r) => r.e2eMs != null).map((r) => r.e2eMs!).sort((a, b) => a - b);
+    // True end-to-end: mic-leave stamp -> listener render, measured in the
+    // listener tab. Only listener-rendered rows carry e2eMs, so pool the last
+    // 20 measured captions rather than the last 20 across all languages.
+    const e2e = rows.filter((r) => r.e2eMs != null).slice(0, 20).map((r) => r.e2eMs!).sort((a, b) => a - b);
+    const finalE2e = rows.filter((r) => r.finalE2eMs != null).slice(0, 20).map((r) => r.finalE2eMs!).sort((a, b) => a - b);
     const finals = fast.filter((r) => r.final);
     return {
       n: d.length,
@@ -149,6 +158,9 @@ export const stats = query({
       e2eN: e2e.length,
       e2eMedianMs: pct(e2e, 50),
       e2eP90Ms: pct(e2e, 90),
+      finalE2eN: finalE2e.length,
+      finalE2eMedianMs: pct(finalE2e, 50),
+      finalE2eP90Ms: pct(finalE2e, 90),
       models: [...new Set(fast.map((r) => r.model))],
       meanRevisions: finals.length ? finals.reduce((s, r) => s + r.revisions, 0) / finals.length : null,
     };
