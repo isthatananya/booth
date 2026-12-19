@@ -12,9 +12,13 @@ export async function startMic(opts: {
   onEvent: (e: RelayEvent) => void;
   onClose: (reason: string) => void;
 }) {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  });
+  // e2e test hook: a MediaStream injected by the latency harness stands in for the mic.
+  const testStream = (window as unknown as { __boothTestStream?: MediaStream }).__boothTestStream;
+  const stream =
+    testStream ??
+    (await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    }));
   const ctx = new AudioContext();
   await ctx.audioWorklet.addModule("/pcm-worklet.js");
   const src = ctx.createMediaStreamSource(stream);
@@ -26,7 +30,14 @@ export async function startMic(opts: {
   const ws = new WebSocket(`${opts.relayUrl.replace(/\/$/, "")}/stream?${q}`);
   ws.binaryType = "arraybuffer";
   node.port.onmessage = (ev) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(ev.data as ArrayBuffer);
+    if (ws.readyState !== WebSocket.OPEN) return;
+    // Stamp each frame as it leaves the page: epoch ms as a float64 LE appended
+    // after the PCM, so the relay knows when a window's last sample left the mic.
+    const pcm = ev.data as ArrayBuffer;
+    const out = new ArrayBuffer(pcm.byteLength + 8);
+    new Uint8Array(out, 0, pcm.byteLength).set(new Uint8Array(pcm));
+    new DataView(out).setFloat64(pcm.byteLength, Date.now(), true);
+    ws.send(out);
   };
   ws.onmessage = (ev) => {
     try {
