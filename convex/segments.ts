@@ -79,8 +79,11 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
     }
 }
 
-// SPECULATE_DEBOUNCE_MS=0 turns speculative partial translation off.
-const SPECULATE_DEBOUNCE_MS = Number(process.env.SPECULATE_DEBOUNCE_MS ?? 300);
+// Speculative partial translation, off by default: measured over 20 sentences
+// it raised mic->screen first-render p50 from 757 to 1043 ms (each speculative
+// caption pays the debounce on top of the translation), while cutting p90 from
+// 1619 to 1153 ms. Set SPECULATE_DEBOUNCE_MS=300 on the deployment to enable.
+const SPECULATE_DEBOUNCE_MS = Number(process.env.SPECULATE_DEBOUNCE_MS ?? 0);
 
 type TranslateFields = {
   segmentId: Id<"segments">;
