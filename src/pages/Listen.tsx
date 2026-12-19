@@ -94,15 +94,23 @@ export default function Listen({ slug }: { slug: string }) {
 }
 
 // F3: the delay of the room on the listener's screen too, not just the
-// organizer's. Median/p90 over the last 20 fast captions.
+// organizer's. Shows the measured end-to-end (mic -> screen) p50/p90 when
+// listener tabs have reported renders; falls back to ASR->caption delay for
+// rooms with no mic stamp (the demo room).
 function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
   const s = useQuery(api.captions.stats, { roomId });
+  const models = s?.models.map((m) => m.replace(/^accounts\/[^/]+\/models\//, "")).join(", ");
+  if (s && s.e2eN > 0) {
+    return (
+      <span className="muted small lat-line">
+        {`mic→screen ~${fmtMs(s.e2eMedianMs)} p50 · ${fmtMs(s.e2eP90Ms)} p90 (n=${s.e2eN}) · ${models}`}
+      </span>
+    );
+  }
   return (
     <span className="muted small lat-line">
       {s?.n
-        ? `~${fmtMs(s.medianMs)} median · ${fmtMs(s.p90Ms)} p90 · ${s.models
-            .map((m) => m.replace(/^accounts\/[^/]+\/models\//, ""))
-            .join(", ")}`
+        ? `~${fmtMs(s.medianMs)} median · ${fmtMs(s.p90Ms)} p90 (ASR→caption) · ${models}`
         : "waiting for captions"}
     </span>
   );
@@ -110,12 +118,25 @@ function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
 
 function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mode: "fast" | "standard" }) {
   const caps = useQuery(api.captions.forRoom, { roomId, lang, mode });
+  const reportRender = useMutation(api.captions.reportRender);
   const end = useRef<HTMLDivElement>(null);
+  const reported = useRef<Set<string>>(new Set());
   // Block body on purpose: scrollIntoView can return a Promise, which an
   // effect must never return as its cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [caps]);
+  // True end-to-end: when a final caption first renders here, report the
+  // browser-clock difference from the moment its audio window left the mic.
+  useEffect(() => {
+    if (!caps) return;
+    for (const c of caps) {
+      if (c.final && c.micLeftAt != null && c.e2eMs == null && !reported.current.has(c._id)) {
+        reported.current.add(c._id);
+        void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt });
+      }
+    }
+  }, [caps, reportRender]);
   return (
     <section className="captions" lang={lang} aria-live="polite">
       {caps?.length ? (
@@ -123,7 +144,8 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
           <div key={c._id} className={`cap ${c.final ? "final" : "draft"}`}>
             <p>{c.text}</p>
             <span className="meta">
-              {fmtMs(c.delayMs)} · {c.model.replace(/^accounts\/[^/]+\/models\//, "")}
+              {c.e2eMs != null ? `e2e ${fmtMs(c.e2eMs)}` : fmtMs(c.delayMs)} ·{" "}
+              {c.model.replace(/^accounts\/[^/]+\/models\//, "")}
             </span>
           </div>
         ))
