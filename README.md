@@ -48,6 +48,24 @@ npm run dev
 `node relay/e2e.mjs --wav clip.wav --slug <room> --key <speakerKey>` streams a 16 kHz PCM16 mono WAV
 through the relay like the browser worklet and prints the transcript and timings.
 
+## Measured
+
+**Translation quality and speed** (200 FLORES sentences per language, reasoning off, max 256 tokens, served model id logged on every call):
+
+| model | chrF++ (all) | hi | bn | es | latency p50 | p90 |
+|---|---|---|---|---|---|---|
+| `deepseek-v4p1-flash-1214` (standard) | 54.21 | 57.42 | 48.56 | 55.90 | 947 ms | 1228 ms |
+| `deepseek-v4p1-flash-1214-ultrafast` | 53.95 | 57.28 | 47.77 | 55.97 | 681 ms | 847 ms |
+
+**True end-to-end latency** (production: speaker browser stamps each audio frame when its last sample leaves the page; the listener tab reports the browser-clock time when the caption first renders — `mic→screen`; 20 sentences, 100 rendered captions each):
+
+| relay windows | mic→screen p50 | p90 | final-text render p50 | avg words/caption |
+|---|---|---|---|---|
+| 1.5 s / 0.5 s (default) | 1748 ms | 2926 ms | 2943 ms | 5.0 |
+| 1.0 s / 0.3 s | 1587 ms | 2437 ms | 2390 ms | 3.3 |
+
+The listener latency line shows the measured mic→screen p50/p90 over the last 20 rendered captions (demo room, which has no mic, falls back to ASR→caption delay). 1.0 s windows are available via `CHUNK_MS=1000 OVERLAP_MS=300` on the relay but fragment captions, so 1.5 s/0.5 s ships.
+
 ## Deploy
 
 - **Convex**: cloud dev deployment `effervescent-pigeon-45` (`https://effervescent-pigeon-45.convex.cloud`).
