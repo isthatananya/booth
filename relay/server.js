@@ -2,9 +2,12 @@
 // The browser cannot hold the STT key, so this process adds it.
 //
 // STT_PROVIDER selects the speech-to-text path:
-//   modal (default)  faster-whisper large-v3-turbo on Modal (modal_stt.py),
+//   assemblyai (default)  AssemblyAI Universal-Streaming over WebSocket: mic
+//                    PCM goes straight through; partial Turn messages are
+//                    drafts, end_of_turn Turns are finals.
+//   modal            faster-whisper large-v3-turbo on Modal (modal_stt.py),
 //                    a scale-to-zero GPU web endpoint; chunked 1.5 s windows
-//                    with 0.5 s overlap.
+//                    with 0.5 s overlap. Fallback.
 //   groq             Groq's open-weight Whisper (whisper-large-v3-turbo), same chunking.
 //   faster-whisper   Fallback: open-weight Whisper run locally in this process
 //                    via relay/whisper_worker.py (pip install faster-whisper).
@@ -15,7 +18,7 @@
 // segment is final when a higher id appears, when it is unchanged for
 // FINAL_IDLE_MS, or when the stream ends. Chunked providers finalize a
 // segment when the next chunk arrives, after FINAL_IDLE_MS of silence, or on
-// stop — the same Convex ingest path for all three.
+// stop. AssemblyAI finalizes on end_of_turn — the same Convex ingest path for all.
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -26,11 +29,15 @@ import { anyApi } from "convex/server";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CONVEX_URL = process.env.CONVEX_URL;
-const STT_PROVIDER = (process.env.STT_PROVIDER ?? "modal").toLowerCase();
+const STT_PROVIDER = (process.env.STT_PROVIDER ?? "assemblyai").toLowerCase();
 const FW_KEY = process.env.FIREWORKS_API_KEY;
 const ASR_URL =
   process.env.FW_ASR_URL ??
   "wss://audio-streaming.us-virginia-1.direct.fireworks.ai/v1/audio/transcriptions/streaming";
+const AAI_KEY = process.env.ASSEMBLYAI_API_KEY;
+const AAI_WS_URL = process.env.ASSEMBLYAI_WS_URL ?? "wss://streaming.assemblyai.com/v3/ws";
+const AAI_SPEECH_MODEL = process.env.ASSEMBLYAI_SPEECH_MODEL; // default: server default (realtime-agent)
+const AAI_MODE = process.env.ASSEMBLYAI_MODE ?? "min_latency";
 const GROQ_KEY = process.env.GROQ_API_KEY;
 const GROQ_URL = process.env.GROQ_URL ?? "https://api.groq.com/openai/v1/audio/transcriptions";
 const GROQ_MODEL = process.env.GROQ_MODEL ?? "whisper-large-v3-turbo";
@@ -45,6 +52,10 @@ if (!CONVEX_URL) {
   console.error("Set CONVEX_URL");
   process.exit(1);
 }
+if (STT_PROVIDER === "assemblyai" && !AAI_KEY) {
+  console.error("STT_PROVIDER=assemblyai needs ASSEMBLYAI_API_KEY");
+  process.exit(1);
+}
 if (STT_PROVIDER === "modal" && !MODAL_STT_URL) {
   console.error("STT_PROVIDER=modal needs MODAL_STT_URL");
   process.exit(1);
@@ -57,8 +68,8 @@ if (STT_PROVIDER === "fireworks" && !FW_KEY) {
   console.error("STT_PROVIDER=fireworks needs FIREWORKS_API_KEY");
   process.exit(1);
 }
-if (!["modal", "groq", "faster-whisper", "fireworks"].includes(STT_PROVIDER)) {
-  console.error(`Unknown STT_PROVIDER=${STT_PROVIDER} (modal | groq | faster-whisper | fireworks)`);
+if (!["assemblyai", "modal", "groq", "faster-whisper", "fireworks"].includes(STT_PROVIDER)) {
+  console.error(`Unknown STT_PROVIDER=${STT_PROVIDER} (assemblyai | modal | groq | faster-whisper | fireworks)`);
   process.exit(1);
 }
 
@@ -255,6 +266,7 @@ class Session {
   }
 
   start() {
+    if (STT_PROVIDER === "assemblyai") return this.startAssemblyAI();
     if (STT_PROVIDER === "fireworks") return this.startFireworks();
 
     // Chunked providers (groq, faster-whisper): no persistent upstream.
@@ -324,6 +336,7 @@ class Session {
   stop() {
     if (this.closed) return;
     this.closed = true;
+    if (STT_PROVIDER === "assemblyai") return this.stopAssemblyAI();
     if (STT_PROVIDER === "fireworks") return this.stopFireworks();
     this.stopping = true;
     // Flush whatever audio is left as a last chunk.
@@ -336,6 +349,113 @@ class Session {
       for (const id of this.segs.keys()) this.finalize(id);
       if (this.client.readyState === WebSocket.OPEN) this.client.close(1000, "asr closed");
     });
+  }
+
+  // ---- AssemblyAI Universal-Streaming (v3) ----
+  // Mic PCM goes straight through to AssemblyAI. Turn messages with
+  // end_of_turn=false are drafts (segment id = turn_order); the end_of_turn
+  // Turn is the final. micLeftAt for a final comes from the last word's end
+  // (ms from stream start) mapped back through the frame timestamps.
+  startAssemblyAI() {
+    const q = new URLSearchParams({
+      sample_rate: "16000",
+      encoding: "pcm_s16le",
+      include_partial_turns: "true",
+    });
+    if (AAI_MODE) q.set("mode", AAI_MODE);
+    if (AAI_SPEECH_MODEL) q.set("speech_model", AAI_SPEECH_MODEL);
+    if (this.prompt) q.set("prompt", this.prompt.slice(0, 1700));
+    this.frameLog = []; // { endMs, at }: audio position -> mic clock
+    this.audioMs = 0;
+    this.lastFrameAt = Date.now();
+    this.up = new WebSocket(`${AAI_WS_URL}?${q}`, { headers: { Authorization: AAI_KEY } });
+
+    this.up.on("open", () => {
+      for (const b of this.preOpen) this.up.send(b);
+      this.preOpen = [];
+      this.status({ type: "asr_open" });
+    });
+    this.up.on("message", (data) => this.onAssemblyAi(data));
+    this.up.on("error", (e) => {
+      console.error("assemblyai error", e.message);
+      this.status({ type: "error", message: `STT: ${e.message}` });
+    });
+    this.up.on("unexpected-response", (_req, res) => {
+      let body = "";
+      res.on("data", (d) => (body += d));
+      res.on("end", () => console.error(`assemblyai refused HTTP ${res.statusCode} ${body.slice(0, 200)}`));
+      this.status({ type: "error", message: `STT refused: HTTP ${res.statusCode}` });
+      this.client.close(4002, "asr refused");
+    });
+    this.up.on("close", () => {
+      this.finalizeAll();
+      if (this.client.readyState === WebSocket.OPEN) this.client.close(1000, "asr closed");
+    });
+
+    this.client.on("message", (data, isBinary) => {
+      if (!isBinary) {
+        const msg = safeJson(data);
+        if (msg?.type === "stop") this.stop();
+        return;
+      }
+      if (this.closed) return;
+      const frame = splitFrame(data);
+      this.lastFrameAt = frame.at;
+      this.audioMs += frame.pcm.length / BYTES_PER_MS;
+      this.frameLog.push({ endMs: this.audioMs, at: frame.at });
+      if (this.frameLog.length > 20000) this.frameLog.splice(0, 10000);
+      if (this.up.readyState === WebSocket.OPEN) this.up.send(frame.pcm);
+      else if (this.up.readyState === WebSocket.CONNECTING && this.preOpen.length < 400) this.preOpen.push(frame.pcm);
+    });
+    this.client.on("close", () => this.stop());
+  }
+
+  // Mic-clock time when the audio position (ms from stream start) left the page.
+  micAt(audioPosMs) {
+    for (const f of this.frameLog) if (f.endMs >= audioPosMs) return f.at;
+    return this.lastFrameAt;
+  }
+
+  onAssemblyAi(data) {
+    const receivedAt = Date.now();
+    const msg = safeJson(data);
+    if (!msg) return;
+    if (msg.type === "Begin") return;
+    if (msg.type === "Termination") {
+      this.finalizeAll();
+      if (this.up.readyState === WebSocket.OPEN) this.up.close();
+      return;
+    }
+    if (msg.type !== "Turn") return;
+    const id = String(msg.turn_order);
+    const text = String(msg.transcript ?? "").trim();
+    if (msg.end_of_turn) {
+      if (text) {
+        const words = Array.isArray(msg.words) ? msg.words : [];
+        const lastEnd = words.length ? Number(words[words.length - 1].end) : NaN;
+        const micLeftAt = Number.isFinite(lastEnd) ? this.micAt(lastEnd) : this.lastFrameAt;
+        this.update(id, text, receivedAt, micLeftAt);
+      }
+      this.finalize(id);
+    } else if (text) {
+      // Partial: a draft for this turn. Its last sample is the latest audio sent.
+      this.update(id, text, receivedAt, this.lastFrameAt);
+    }
+  }
+
+  stopAssemblyAI() {
+    if (this.up.readyState === WebSocket.OPEN) {
+      this.up.send(JSON.stringify({ type: "Terminate" })); // finalizes the open turn
+      setTimeout(() => {
+        for (const id of this.segs.keys()) this.finalize(id);
+        if (this.up.readyState === WebSocket.OPEN) this.up.close();
+        if (this.client.readyState === WebSocket.OPEN) this.client.close(1000, "asr closed");
+      }, 4000);
+    } else {
+      this.up.terminate();
+      this.finalizeAll();
+      if (this.client.readyState === WebSocket.OPEN) this.client.close(1000, "asr closed");
+    }
   }
 
   // ---- Legacy Fireworks streaming path ----
