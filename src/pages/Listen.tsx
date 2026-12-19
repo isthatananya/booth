@@ -9,6 +9,7 @@ const langKey = "booth:lang";
 export default function Listen({ slug }: { slug: string }) {
   const room = useQuery(api.rooms.get, { slug });
   const heartbeat = useMutation(api.rooms.heartbeat);
+  const ensureDemo = useMutation(api.demo.ensure);
   const [lang, setLang] = useState<Lang | null>(() => {
     try {
       return (localStorage.getItem(langKey) as Lang) || null;
@@ -16,6 +17,11 @@ export default function Listen({ slug }: { slug: string }) {
       return null;
     }
   });
+  const [mode, setMode] = useState<"fast" | "standard">("fast");
+
+  useEffect(() => {
+    if (room === null && slug === "demo") void ensureDemo({});
+  }, [room, slug, ensureDemo]);
 
   useEffect(() => {
     if (!room) return;
@@ -57,23 +63,53 @@ export default function Listen({ slug }: { slug: string }) {
   return (
     <main className="listen">
       <header className="listen-head">
-        <span className="room-name">{room.name}</span>
-        <select value={lang} onChange={(e) => pick(e.target.value as Lang)} aria-label="Language">
-          {available.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.name}
-            </option>
-          ))}
-        </select>
+        <div className="head-id">
+          <span className="room-name">{room.name}</span>
+          <LatencyLine roomId={room._id} />
+        </div>
+        <div className="head-ctl">
+          {room.compare && (
+            <button
+              className={`seg ${mode}`}
+              onClick={() => setMode(mode === "fast" ? "standard" : "fast")}
+              title="Compare the Ultra-fast deployment against the standard one"
+            >
+              <span>Ultra-fast</span>
+              <span>Standard</span>
+            </button>
+          )}
+          <select value={lang} onChange={(e) => pick(e.target.value as Lang)} aria-label="Language">
+            {available.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </header>
-      <Captions roomId={room._id} lang={lang} />
+      <Captions roomId={room._id} lang={lang} mode={mode} />
       <Ask slug={slug} lang={lang} />
     </main>
   );
 }
 
-function Captions({ roomId, lang }: { roomId: Id<"rooms">; lang: Lang }) {
-  const caps = useQuery(api.captions.forRoom, { roomId, lang });
+// F3: the delay of the room on the listener's screen too, not just the
+// organizer's. Median/p90 over the last 20 fast captions.
+function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
+  const s = useQuery(api.captions.stats, { roomId });
+  return (
+    <span className="muted small lat-line">
+      {s?.n
+        ? `~${fmtMs(s.medianMs)} median · ${fmtMs(s.p90Ms)} p90 · ${s.models
+            .map((m) => m.replace(/^accounts\/[^/]+\/models\//, ""))
+            .join(", ")}`
+        : "waiting for captions"}
+    </span>
+  );
+}
+
+function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mode: "fast" | "standard" }) {
+  const caps = useQuery(api.captions.forRoom, { roomId, lang, mode });
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }), [caps]);
   return (
