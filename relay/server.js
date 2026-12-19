@@ -279,6 +279,7 @@ class Session {
 
   async transcribeChunk(idx, pcm) {
     let text;
+    const t0 = performance.now();
     try {
       const opts = { language: this.language, prompt: this.prompt };
       text =
@@ -287,6 +288,7 @@ class Session {
           : STT_PROVIDER === "groq"
             ? await groqTranscribe(pcm, opts)
             : await fasterWhisperTranscribe(pcm, opts);
+      console.log(`stt chunk ${idx} ${Math.round(performance.now() - t0)}ms`);
     } catch (e) {
       console.error("stt chunk failed", e.message);
       this.status({ type: "error", message: `STT: ${e.message}` });
