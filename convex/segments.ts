@@ -1,6 +1,7 @@
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 
 // Translate a changing segment once it has this many new words since the
 // last translation. Final segments always translate.
@@ -56,23 +57,8 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
     if (existing) await ctx.db.patch(existing._id, patch);
     else segmentId = await ctx.db.insert("segments", { roomId: room._id, segId: a.segId, seq, ...patch });
 
-    if (!shouldTranslate) return;
-    await ctx.scheduler.runAfter(0, internal.translate.segment, {
-      roomId: room._id,
-      segmentId: segmentId!,
-      seq,
-      version,
-      text,
-      final: a.final,
-      asrReceivedAt: a.asrReceivedAt,
-      micLeftAt: a.micLeftAt,
-      langs: room.langs,
-      glossary: room.glossary ?? [],
-      mode: "fast",
-    });
-    if (room.isDemo && room.compare) {
-      await ctx.scheduler.runAfter(0, internal.translate.segment, {
-        roomId: room._id,
+    if (shouldTranslate) {
+      await scheduleTranslate(ctx, room, {
         segmentId: segmentId!,
         seq,
         version,
@@ -80,12 +66,69 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
         final: a.final,
         asrReceivedAt: a.asrReceivedAt,
         micLeftAt: a.micLeftAt,
-        langs: room.langs,
-        glossary: room.glossary ?? [],
-        mode: "standard",
+      });
+      return;
+    }
+    // Speculative: a partial with only 1-2 new words is translated anyway once
+    // it has not changed for SPECULATE_DEBOUNCE_MS. A newer version cancels it.
+    if (!a.final && words > lastTranslated && SPECULATE_DEBOUNCE_MS > 0) {
+      await ctx.scheduler.runAfter(SPECULATE_DEBOUNCE_MS, internal.segments.speculate, {
+        segmentId: segmentId!,
+        version,
       });
     }
 }
+
+// SPECULATE_DEBOUNCE_MS=0 turns speculative partial translation off.
+const SPECULATE_DEBOUNCE_MS = Number(process.env.SPECULATE_DEBOUNCE_MS ?? 300);
+
+type TranslateFields = {
+  segmentId: Id<"segments">;
+  seq: number;
+  version: number;
+  text: string;
+  final: boolean;
+  asrReceivedAt: number;
+  micLeftAt?: number;
+};
+
+async function scheduleTranslate(ctx: MutationCtx, room: Doc<"rooms">, f: TranslateFields) {
+  const base = {
+    roomId: room._id,
+    ...f,
+    langs: room.langs,
+    glossary: room.glossary ?? [],
+  };
+  await ctx.scheduler.runAfter(0, internal.translate.segment, { ...base, mode: "fast" });
+  if (room.isDemo && room.compare) {
+    await ctx.scheduler.runAfter(0, internal.translate.segment, { ...base, mode: "standard" });
+  }
+}
+
+// Fires SPECULATE_DEBOUNCE_MS after a partial; translates it only if no newer
+// version arrived in between and it still has untranslated words. The final
+// turn always retranslates in ingestSegment, which reconciles the caption.
+export const speculate = internalMutation({
+  args: { segmentId: v.id("segments"), version: v.number() },
+  handler: async (ctx, { segmentId, version }) => {
+    const seg = await ctx.db.get(segmentId);
+    if (!seg || seg.final || seg.version !== version) return;
+    const words = wordCount(seg.text);
+    if (words <= seg.lastTranslatedWords) return;
+    const room = await ctx.db.get(seg.roomId);
+    if (!room) return;
+    await ctx.db.patch(segmentId, { lastTranslatedWords: words });
+    await scheduleTranslate(ctx, room, {
+      segmentId,
+      seq: seg.seq,
+      version: seg.version,
+      text: seg.text,
+      final: false,
+      asrReceivedAt: seg.asrReceivedAt,
+      micLeftAt: seg.micLeftAt,
+    });
+  },
+});
 
 // Called by the relay (live mic); the demo player calls ingestSegment directly.
 export const ingest = mutation({
