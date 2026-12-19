@@ -49,6 +49,8 @@ through the relay like the browser worklet and prints the transcript and timings
 
 - **Convex**: cloud dev deployment `effervescent-pigeon-45` (`https://effervescent-pigeon-45.convex.cloud`).
   Deploy with `npx convex deploy` (deploy key) or `npx convex dev` once logged in.
-- **Relay**: Railway, root directory `relay`, start `node server.js`; env `CONVEX_URL`,
-  `STT_PROVIDER=groq`, `GROQ_API_KEY`, `ALLOWED_ORIGINS=<frontend origin>`.
-- **Frontend**: Vercel, env `VITE_CONVEX_URL`, `VITE_RELAY_URL` (wss URL of the Railway service).
+- **Relay**: Railway service `relay` in project `booth-relay` →
+  `wss://relay-production-068cc1ea.up.railway.app` (root `relay/`, start `node server.js`; env
+  `CONVEX_URL`, `STT_PROVIDER=groq`, `GROQ_API_KEY`, `ALLOWED_ORIGINS=<frontend origin>`).
+- **Frontend**: Vercel project `booth` → `https://booth-red.vercel.app`; env `VITE_CONVEX_URL`,
+  `VITE_RELAY_URL=wss://relay-production-068cc1ea.up.railway.app`.
