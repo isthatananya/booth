@@ -2,8 +2,10 @@
 
 Live captions of one speaker, in each listener's own language, on their own phone. Speech to text is
 open-weight Whisper (`large-v3-turbo`) via faster-whisper on a scale-to-zero Modal GPU endpoint
-(`modal_stt.py`, `min_containers=0`); translation is open-weight models on Fireworks via Nexus Auto
-(`model: "auto"`). Convex fans each caption out to every phone with a live query.
+(`modal_stt.py`: L4, float16, beam_size=1, `without_timestamps`, no VAD, `min_containers=0`,
+`scaledown_window=300`); translation is open-weight models on Fireworks (`deepseek-v4p1-flash-1214-ultrafast`
+via Nexus, `reasoning_effort: "none"`, max 120 tokens). Convex fans each caption out to every phone
+with a live query.
 
 > Fireworks deprecated audio inference in June 2026 (streaming ASR hosts return 503 and the REST
 > audio endpoint is not part of this key's Nexus plan), so STT moved off Fireworks. `STT_PROVIDER`
