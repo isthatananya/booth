@@ -12,8 +12,17 @@ export default function Speak({ slug }: { slug: string }) {
   const [live, setLive] = useState<"off" | "connecting" | "on">("off");
   const [error, setError] = useState<string | null>(null);
   const mic = useRef<{ stop(): void } | null>(null);
+  const [bigQr, setBigQr] = useState(false);
 
   useEffect(() => () => mic.current?.stop(), []);
+  useEffect(() => {
+    if (!bigQr) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBigQr(false);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [bigQr]);
 
   if (room === undefined) return <main className="center muted">Loading...</main>;
   if (room === null) return <main className="center">No such room.</main>;
@@ -68,13 +77,40 @@ export default function Speak({ slug }: { slug: string }) {
 
       <div className="speak-grid">
         <section className="qr">
-          <QRCodeSVG value={listenUrl} size={220} marginSize={2} />
+          <QRCodeSVG value={listenUrl} size={220} marginSize={2} title={`Join ${room.name}`} />
+          <p className="room-code">
+            Code <strong>{slug}</strong>
+          </p>
+          <button type="button" className="secondary" onClick={() => setBigQr(true)}>
+            Show full screen
+          </button>
           <p className="muted">{room.langs.map((l) => LANGS.find((x) => x.code === l)?.en).join(" · ")}</p>
         </section>
         <LagMeter roomId={room._id} />
         <Transcript roomId={room._id} />
         <Questions roomId={room._id} />
       </div>
+
+      {bigQr && (
+        <div
+          className="qr-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Join ${room.name}`}
+          onClick={() => setBigQr(false)}
+        >
+          <div className="qr-big" onClick={(e) => e.stopPropagation()}>
+            <QRCodeSVG value={listenUrl} size={512} marginSize={2} title={`Join ${room.name}`} />
+            <p className="qr-big-url">{listenUrl.replace(/^https?:\/\//, "")}</p>
+            <p className="qr-big-code">
+              or enter code <strong>{slug}</strong> on {location.host}
+            </p>
+            <button type="button" autoFocus onClick={() => setBigQr(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

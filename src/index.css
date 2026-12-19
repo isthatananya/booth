@@ -65,6 +65,18 @@ input, select {
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .qr { background: #fff; border-radius: var(--radius); padding: 16px; text-align: center; grid-row: span 2; align-self: start; }
 .qr p { color: #6f6a60; }
+.qr .room-code { color: #1b1a17; margin: 0.25rem 0 0.5rem; }
+.qr .room-code strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 0.45rem 0.8rem; font-size: 0.9rem; }
+.qr button.secondary { color: #1b1a17; border-color: #e6e1d6; }
+.join { margin-top: 1.5rem; }
+/* Full-screen QR for the projector */
+.qr-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.75); display: grid; place-items: center; z-index: 10; padding: 16px; }
+.qr-big { background: #fff; color: #1b1a17; border-radius: var(--radius); padding: 24px; text-align: center; max-width: 100%; }
+.qr-big svg { width: min(70vmin, 512px); height: auto; display: block; margin: 0 auto; }
+.qr-big-url { font-size: 1.4rem; font-weight: 700; margin: 0.75rem 0 0.25rem; overflow-wrap: anywhere; }
+.qr-big-code { margin: 0 0 1rem; color: #6f6a60; }
+.qr-big-code strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; color: #1b1a17; }
 .lag-nums { display: flex; gap: 32px; }
 .lag-nums div { display: flex; flex-direction: column; }
 .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }

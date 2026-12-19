@@ -8,6 +8,13 @@ export default function Home() {
   const create = useMutation(api.rooms.create);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+
+  function onJoin(e: React.FormEvent) {
+    e.preventDefault();
+    const slug = code.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (slug) navigate(`/r/${slug}`);
+  }
 
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -39,6 +46,22 @@ export default function Home() {
             maxLength={80}
           />
           <button disabled={busy}>{busy ? "Creating..." : "Start a room"}</button>
+        </div>
+      </form>
+      <form onSubmit={onJoin} className="create join">
+        <label htmlFor="room-code">Join with a code</label>
+        <div className="row">
+          <input
+            id="room-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="e.g. kvq2jq"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={12}
+          />
+          <button disabled={!code.trim()}>Join</button>
         </div>
       </form>
       <p className="muted">
