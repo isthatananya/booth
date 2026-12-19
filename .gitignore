@@ -33,3 +33,6 @@ __pycache__/
 
 .vercel
 .env*
+
+# e2e latency-test audio (deployed only for the measurement run)
+public/e2e/
