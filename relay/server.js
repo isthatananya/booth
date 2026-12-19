@@ -93,11 +93,24 @@ wss.on("connection", async (client, req) => {
 
 // ---- PCM helpers (PCM16 16 kHz mono: 32 bytes per ms) ----
 const BYTES_PER_MS = 32;
-const CHUNK_MS = 1500;
-const OVERLAP_MS = 500;
+const CHUNK_MS = Number(process.env.CHUNK_MS ?? 1500);
+const OVERLAP_MS = Number(process.env.OVERLAP_MS ?? 500);
 const CHUNK_BYTES = CHUNK_MS * BYTES_PER_MS;
 const OVERLAP_BYTES = OVERLAP_MS * BYTES_PER_MS;
 const MIN_TAIL_BYTES = 300 * BYTES_PER_MS;
+
+// The browser appends a float64 LE epoch-ms stamp to every frame (when its
+// last sample left the page). Test clients that send raw PCM have no stamp.
+function splitFrame(data) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  if (buf.length >= 8 && buf.length % 2 === 0) {
+    const ts = buf.readDoubleLE(buf.length - 8);
+    if (Number.isFinite(ts) && ts > 1.6e12 && ts < Date.now() + 5000) {
+      return { pcm: buf.subarray(0, buf.length - 8), at: ts };
+    }
+  }
+  return { pcm: buf, at: Date.now() };
+}
 
 function toWav(pcm) {
   const h = Buffer.alloc(44);
@@ -251,6 +264,7 @@ class Session {
     this.chunkIdx = 0;
     this.chain = Promise.resolve();
     this.stopping = false;
+    this.lastFrameAt = Date.now();
     this.status({ type: "asr_open" });
 
     this.client.on("message", (data, isBinary) => {
@@ -260,24 +274,28 @@ class Session {
         return;
       }
       if (this.stopping) return;
-      this.pendingAudio = Buffer.concat([this.pendingAudio, data]);
+      const frame = splitFrame(data);
+      this.lastFrameAt = frame.at;
+      this.pendingAudio = Buffer.concat([this.pendingAudio, frame.pcm]);
       while (this.pendingAudio.length >= CHUNK_BYTES) {
         const fresh = this.pendingAudio.subarray(0, CHUNK_BYTES);
         this.pendingAudio = this.pendingAudio.subarray(CHUNK_BYTES);
-        this.dispatchChunk(fresh);
+        // The frame that completed this window carries the last sample; its
+        // stamp is when that sample left the mic.
+        this.dispatchChunk(fresh, frame.at);
       }
     });
     this.client.on("close", () => this.stop());
   }
 
-  dispatchChunk(fresh) {
+  dispatchChunk(fresh, micLeftAt) {
     const window = Buffer.concat([this.overlapTail, fresh]);
     this.overlapTail = window.subarray(Math.max(0, window.length - OVERLAP_BYTES));
     const idx = this.chunkIdx++;
-    this.chain = this.chain.then(() => this.transcribeChunk(idx, window));
+    this.chain = this.chain.then(() => this.transcribeChunk(idx, window, micLeftAt));
   }
 
-  async transcribeChunk(idx, pcm) {
+  async transcribeChunk(idx, pcm, micLeftAt) {
     let text;
     const t0 = performance.now();
     try {
@@ -300,7 +318,7 @@ class Session {
     this.lastText = this.lastText ? `${this.lastText} ${trimmed}` : trimmed;
     // The previous chunk's segment is done now that the next one has text.
     if (idx > 0) this.finalize(String(idx - 1));
-    this.update(String(idx), trimmed, receivedAt);
+    this.update(String(idx), trimmed, receivedAt, micLeftAt);
   }
 
   stop() {
@@ -312,7 +330,7 @@ class Session {
     if (this.pendingAudio.length >= MIN_TAIL_BYTES) {
       const fresh = this.pendingAudio;
       this.pendingAudio = Buffer.alloc(0);
-      this.dispatchChunk(fresh);
+      this.dispatchChunk(fresh, this.lastFrameAt);
     }
     this.chain = this.chain.then(() => {
       for (const id of this.segs.keys()) this.finalize(id);
@@ -390,7 +408,7 @@ class Session {
   }
 
   // ---- Segment plumbing shared by all providers ----
-  update(id, text, receivedAt) {
+  update(id, text, receivedAt, micLeftAt) {
     let seg = this.segs.get(id);
     if (!seg) {
       seg = { text: "", final: false, timer: null };
@@ -399,6 +417,7 @@ class Session {
     if (seg.final || seg.text === text) return;
     seg.text = text;
     seg.receivedAt = receivedAt;
+    if (micLeftAt != null) seg.micLeftAt = micLeftAt;
     this.post(id, seg, false);
     clearTimeout(seg.timer);
     seg.timer = setTimeout(() => this.finalize(id), FINAL_IDLE_MS); // (b)
@@ -426,6 +445,7 @@ class Session {
       text: seg.text,
       final,
       asrReceivedAt: seg.receivedAt ?? Date.now(),
+      micLeftAt: seg.micLeftAt,
     });
     this.status({ type: "segment", id: segKey, text: seg.text, final });
     void this.drain();
