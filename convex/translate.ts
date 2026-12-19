@@ -5,7 +5,17 @@ import { lang } from "./schema";
 
 const FW_URL = "https://api.fireworks.ai/inference/v1/chat/completions";
 
-export const LANG_NAMES = { hi: "Hindi", bn: "Bengali", es: "Spanish", en: "English" } as const;
+export const LANG_NAMES = {
+  hi: "Hindi",
+  bn: "Bengali",
+  es: "Spanish",
+  ta: "Tamil",
+  te: "Telugu",
+  mr: "Marathi",
+  fr: "French",
+  ar: "Arabic",
+  en: "English",
+} as const;
 
 // "fast" is the app default: Nexus Auto unless FW_MODEL_FAST pins an
 // Ultra-fast deployment. "standard" is the same weights on a standard

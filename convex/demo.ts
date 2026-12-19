@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { ingestSegment } from "./segments";
+import { LANGS } from "./schema";
 
 export const DEMO_SLUG = "demo";
 
@@ -46,7 +47,7 @@ export function demoRoomFields() {
     slug: DEMO_SLUG,
     name: "Demo room",
     speakerKey: randomId(24),
-    langs: ["hi", "bn", "es"] as ("hi" | "bn" | "es")[],
+    langs: [...LANGS],
     isDemo: true,
     compare: true,
     glossary: ["Booth", "Fireworks", "Convex"],

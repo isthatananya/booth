@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { activeLangs } from "./langs";
 
 // Translate a changing segment once it has this many new words since the
 // last translation. Final segments always translate.
@@ -99,7 +100,7 @@ async function scheduleTranslate(ctx: MutationCtx, room: Doc<"rooms">, f: Transl
   const base = {
     roomId: room._id,
     ...f,
-    langs: room.langs,
+    langs: await activeLangs(ctx, room), // only languages listeners have picked
     glossary: room.glossary ?? [],
   };
   await ctx.scheduler.runAfter(0, internal.translate.segment, { ...base, mode: "fast" });

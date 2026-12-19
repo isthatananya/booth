@@ -1,8 +1,17 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const LANGS = ["hi", "bn", "es"] as const;
-export const lang = v.union(v.literal("hi"), v.literal("bn"), v.literal("es"));
+export const LANGS = ["hi", "bn", "es", "ta", "te", "mr", "fr", "ar"] as const;
+export const lang = v.union(
+  v.literal("hi"),
+  v.literal("bn"),
+  v.literal("es"),
+  v.literal("ta"),
+  v.literal("te"),
+  v.literal("mr"),
+  v.literal("fr"),
+  v.literal("ar"),
+);
 
 export default defineSchema({
   rooms: defineTable({
@@ -57,6 +66,15 @@ export default defineSchema({
     .index("by_segment_lang_mode", ["segmentId", "lang", "mode"])
     .index("by_room_lang_seq", ["roomId", "lang", "seq"])
     .index("by_room_seq", ["roomId", "seq"]),
+
+  // Which languages listeners in a room have picked, refreshed by their
+  // heartbeat. Only these are translated, so 8 supported languages do not
+  // mean 8 Fireworks calls per caption update.
+  roomLangs: defineTable({
+    roomId: v.id("rooms"),
+    lang,
+    lastSeen: v.number(),
+  }).index("by_room_lang", ["roomId", "lang"]),
 
   questions: defineTable({
     roomId: v.id("rooms"),

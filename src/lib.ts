@@ -1,9 +1,19 @@
+// Listener languages. Each one is quality-checked on FLORES (chrF++ with the
+// caption model; see bench/README.md) before it is offered here.
 export const LANGS = [
   { code: "hi", name: "हिन्दी", en: "Hindi" },
   { code: "bn", name: "বাংলা", en: "Bengali" },
+  { code: "ta", name: "தமிழ்", en: "Tamil" },
+  { code: "te", name: "తెలుగు", en: "Telugu" },
+  { code: "mr", name: "मराठी", en: "Marathi" },
   { code: "es", name: "Español", en: "Spanish" },
+  { code: "fr", name: "Français", en: "French" },
+  { code: "ar", name: "العربية", en: "Arabic" },
 ] as const;
 export type Lang = (typeof LANGS)[number]["code"];
+
+export const RTL_LANGS: ReadonlySet<string> = new Set(["ar"]);
+export const dirOf = (l: string) => (RTL_LANGS.has(l) ? "rtl" : "ltr");
 
 export const RELAY_URL = (import.meta.env.VITE_RELAY_URL as string) ?? "ws://localhost:8787";
 

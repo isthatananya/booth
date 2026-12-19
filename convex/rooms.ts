@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { lang } from "./schema";
+import { lang, LANGS } from "./schema";
 import { DEMO_SLUG, demoRoomFields } from "./demo";
 
 function randomId(n: number) {
@@ -21,7 +21,7 @@ export const create = mutation({
       slug,
       name: name.trim().slice(0, 80) || "Untitled room",
       speakerKey,
-      langs: langs ?? ["hi", "bn", "es"],
+      langs: langs ?? [...LANGS],
       isDemo: false,
     });
     return { slug, speakerKey };
@@ -60,10 +60,11 @@ export const checkSpeaker = query({
   },
 });
 
-// Listeners ping this; the demo room only plays while someone is present.
+// Listeners ping this with the language they read; the demo room only plays
+// while someone is present, and only picked languages are translated.
 export const heartbeat = mutation({
-  args: { slug: v.string() },
-  handler: async (ctx, { slug }) => {
+  args: { slug: v.string(), lang: v.optional(lang) },
+  handler: async (ctx, { slug, lang: picked }) => {
     let room = await ctx.db
       .query("rooms")
       .withIndex("by_slug", (q) => q.eq("slug", slug))
@@ -76,6 +77,15 @@ export const heartbeat = mutation({
     if (!room) return;
     const now = Date.now();
     await ctx.db.patch(room._id, { lastListenerAt: now });
+    if (picked && room.langs.includes(picked)) {
+      const roomId = room._id;
+      const row = await ctx.db
+        .query("roomLangs")
+        .withIndex("by_room_lang", (q) => q.eq("roomId", roomId).eq("lang", picked))
+        .unique();
+      if (row) await ctx.db.patch(row._id, { lastSeen: now });
+      else await ctx.db.insert("roomLangs", { roomId, lang: picked, lastSeen: now });
+    }
     if (room.isDemo && (room.demoScheduledAt == null || now - room.demoScheduledAt > 4000)) {
       await ctx.db.patch(room._id, { demoScheduledAt: now });
       await ctx.scheduler.runAfter(500, internal.demo.tick, { roomId: room._id });

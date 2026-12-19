@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { LANGS, fmtMs, type Lang } from "../lib";
+import { LANGS, dirOf, fmtMs, type Lang } from "../lib";
 
 const langKey = "booth:lang";
 
@@ -25,10 +25,13 @@ export default function Listen({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (!room) return;
-    void heartbeat({ slug });
-    const t = setInterval(() => void heartbeat({ slug }), 20_000);
+    // The heartbeat carries this listener's language so the room only
+    // translates into languages someone is reading. Re-sent on every change.
+    const beat = () => void heartbeat(lang ? { slug, lang } : { slug });
+    beat();
+    const t = setInterval(beat, 20_000);
     return () => clearInterval(t);
-  }, [room?._id, slug, heartbeat]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room?._id, slug, heartbeat, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (room === undefined) return <main className="center muted">Loading...</main>;
   if (room === null) return <main className="center">No such room.</main>;
@@ -144,7 +147,7 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
     }
   }, [caps, reportRender]);
   return (
-    <section className="captions" lang={lang} aria-live="polite">
+    <section className="captions" lang={lang} dir={dirOf(lang)} aria-live="polite">
       {caps?.length ? (
         caps.map((c) => (
           <div key={c._id} className={`cap ${c.final ? "final" : "draft"}`}>
@@ -166,7 +169,12 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
 const ASK_PLACEHOLDER: Record<Lang, string> = {
   hi: "अपना सवाल लिखें",
   bn: "আপনার প্রশ্ন লিখুন",
+  ta: "உங்கள் கேள்வியை எழுதுங்கள்",
+  te: "మీ ప్రశ్నను రాయండి",
+  mr: "तुमचा प्रश्न लिहा",
   es: "Escribe tu pregunta",
+  fr: "Écrivez votre question",
+  ar: "اكتب سؤالك",
 };
 
 function Ask({ slug, lang }: { slug: string; lang: Lang }) {
@@ -184,7 +192,15 @@ function Ask({ slug, lang }: { slug: string; lang: Lang }) {
   }
   return (
     <form className="ask" onSubmit={submit}>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={ASK_PLACEHOLDER[lang]} maxLength={500} />
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={ASK_PLACEHOLDER[lang]}
+        aria-label={ASK_PLACEHOLDER[lang]}
+        lang={lang}
+        dir={dirOf(lang)}
+        maxLength={500}
+      />
       <button disabled={!text.trim()}>{sent ? "✓" : "Ask"}</button>
     </form>
   );
