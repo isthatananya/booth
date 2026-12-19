@@ -77,14 +77,17 @@ through the relay like the browser worklet and prints the transcript and timings
 | `deepseek-v4p1-flash-1214` (standard) | 54.21 | 57.42 | 48.56 | 55.90 | 947 ms | 1228 ms |
 | `deepseek-v4p1-flash-1214-ultrafast` | 53.95 | 57.28 | 47.77 | 55.97 | 681 ms | 847 ms |
 
-**True end-to-end latency** (production: speaker browser stamps each audio frame when its last sample leaves the page; the listener tab reports the browser-clock time when the caption first renders — `mic→screen`; 20 sentences, 100 rendered captions each):
+**True end-to-end latency** (production: speaker browser stamps each audio frame when its last sample leaves the page; the listener tab reports the browser-clock time when the caption first renders — `mic→screen` — and when its final text renders; same 20 TTS sentences, real Chrome tabs):
 
-| relay windows | mic→screen p50 | p90 | final-text render p50 | avg words/caption |
-|---|---|---|---|---|
-| 1.5 s / 0.5 s (default) | 1748 ms | 2926 ms | 2943 ms | 5.0 |
-| 1.0 s / 0.3 s | 1587 ms | 2437 ms | 2390 ms | 3.3 |
+| STT | captions | mic→screen p50 | p90 | final-text render p50 | p90 | avg words/caption |
+|---|---|---|---|---|---|---|
+| **AssemblyAI Universal-Streaming (default)** | 29 turns | **940 ms** | **1623 ms** | **1403 ms** | 2445 ms | 19.0 |
+| Modal faster-whisper, 1.5 s / 0.5 s windows | 100 chunks | 1748 ms | 2926 ms | 2943 ms | 3246 ms | 5.0 |
+| Modal faster-whisper, 1.0 s / 0.3 s windows | 100 chunks | 1587 ms | 2437 ms | 2390 ms | 2482 ms | 3.3 |
 
-The listener latency line shows the measured mic→screen p50/p90 over the last 20 rendered captions (demo room, which has no mic, falls back to ASR→caption delay). 1.0 s windows are available via `CHUNK_MS=1000 OVERLAP_MS=300` on the relay but fragment captions, so 1.5 s/0.5 s ships.
+AssemblyAI streams partials continuously, so drafts render ~0.9 s after the words are spoken and the caption grows in place (mean ~5 revisions per turn); turns finalize on AssemblyAI's end-of-turn detection (whole sentences, ~19 words/caption) instead of being cut every 1.5 s. The Modal rows are the fallback (`STT_PROVIDER=modal`, chunked).
+
+The listener latency line shows the measured mic→screen p50/p90 over the last 20 rendered captions (AssemblyAI run: 917 ms / 1009 ms; demo room, which has no mic, falls back to ASR→caption delay).
 
 ## Deploy
 
