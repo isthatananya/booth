@@ -1,14 +1,14 @@
 # Booth
 
 Live captions of one speaker, in each listener's own language, on their own phone. Speech to text is
-open-weight Whisper (`whisper-large-v3-turbo`) served by Groq; translation is open-weight models on
-Fireworks via Nexus Auto (`model: "auto"`). Convex fans each caption out to every phone with a live
-query.
+open-weight Whisper (`large-v3-turbo`) via faster-whisper on a scale-to-zero Modal GPU endpoint
+(`modal_stt.py`, `min_containers=0`); translation is open-weight models on Fireworks via Nexus Auto
+(`model: "auto"`). Convex fans each caption out to every phone with a live query.
 
 > Fireworks deprecated audio inference in June 2026 (streaming ASR hosts return 503 and the REST
-> audio endpoint is not part of this key's Nexus plan), so STT moved off Fireworks. The relay keeps
-> the old Fireworks streaming path behind `STT_PROVIDER=fireworks`, and a self-hosted
-> `faster-whisper` fallback behind `STT_PROVIDER=faster-whisper`.
+> audio endpoint is not part of this key's Nexus plan), so STT moved off Fireworks. `STT_PROVIDER`
+> picks the STT path: `modal` (default), `groq` (Groq `whisper-large-v3-turbo`), `faster-whisper`
+> (self-hosted in the relay), or the legacy `fireworks` streaming path.
 
 Benchmark (delay and chrF++ on FLORES/FLEURS text, standard vs Ultra-fast serving of the same
 weights): `bench/` — `node bench/fetch_data.mjs`, `node bench/run.mjs`, `python bench/score.py`.
@@ -16,7 +16,7 @@ weights): `bench/` — `node bench/fetch_data.mjs`, `node bench/run.mjs`, `pytho
 ## How it works
 
 ```
-mic (browser, PCM16 16 kHz) -> relay (adds the STT key) -> Groq whisper-large-v3-turbo
+mic (browser, PCM16 16 kHz) -> relay -> Modal STT (faster-whisper large-v3-turbo, L4 GPU, scale to zero)
   (1.5 s windows, 0.5 s overlap, overlap trimmed word-wise)
 relay -> Convex segments.ingest (versioned) -> translate action (Fireworks, model "auto")
       -> captions.write (versioned, stale writes dropped) -> live query -> every listener
@@ -35,10 +35,11 @@ relay -> Convex segments.ingest (versioned) -> translate action (Fireworks, mode
 
 ```
 npm i && (cd relay && npm i)
+modal deploy modal_stt.py                        # STT endpoint (Modal workspace, L4, scale to zero)
 npx convex dev                                   # local backend; writes VITE_CONVEX_URL to .env.local
 npx convex env set FIREWORKS_API_KEY <key>       # translation
-# relay env: GROQ_API_KEY (STT via Groq), CONVEX_URL, ALLOWED_ORIGINS
-FIREWORKS_API_KEY=<key> GROQ_API_KEY=<key> CONVEX_URL=<url> node relay/server.js
+# relay env: STT_PROVIDER=modal, MODAL_STT_URL=<modal endpoint>, CONVEX_URL, ALLOWED_ORIGINS
+FIREWORKS_API_KEY=<key> CONVEX_URL=<url> STT_PROVIDER=modal MODAL_STT_URL=<url> node relay/server.js
 npm run dev
 ```
 
@@ -51,6 +52,9 @@ through the relay like the browser worklet and prints the transcript and timings
   Deploy with `npx convex deploy` (deploy key) or `npx convex dev` once logged in.
 - **Relay**: Railway service `relay` in project `booth-relay` →
   `wss://relay-production-068cc1ea.up.railway.app` (root `relay/`, start `node server.js`; env
-  `CONVEX_URL`, `STT_PROVIDER=groq`, `GROQ_API_KEY`, `ALLOWED_ORIGINS=<frontend origin>`).
+  `CONVEX_URL`, `STT_PROVIDER=modal`, `MODAL_STT_URL`, `PORT=8787`, `ALLOWED_ORIGINS=<frontend origin>`).
+- **STT (Modal)**: `modal deploy modal_stt.py` in workspace `bhattacharya-ananya004` →
+  `https://bhattacharya-ananya004--booth-stt-transcribe.us-east.modal.run` (L4 GPU, `min_containers=0`,
+  model weights baked into the image; first call after idle pays a ~13 s cold start).
 - **Frontend**: Vercel project `booth` → `https://booth-red.vercel.app`; env `VITE_CONVEX_URL`,
   `VITE_RELAY_URL=wss://relay-production-068cc1ea.up.railway.app`.
