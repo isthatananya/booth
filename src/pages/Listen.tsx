@@ -111,7 +111,11 @@ function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
 function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mode: "fast" | "standard" }) {
   const caps = useQuery(api.captions.forRoom, { roomId, lang, mode });
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }), [caps]);
+  // Block body on purpose: scrollIntoView can return a Promise, which an
+  // effect must never return as its cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [caps]);
   return (
     <section className="captions" lang={lang} aria-live="polite">
       {caps?.length ? (

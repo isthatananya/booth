@@ -105,7 +105,10 @@ function LagMeter({ roomId }: { roomId: Id<"rooms"> }) {
 function Transcript({ roomId }: { roomId: Id<"rooms"> }) {
   const segs = useQuery(api.segments.recent, { roomId: roomId });
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [segs]);
+  // Block body: scrollIntoView can return a Promise, which is not a valid cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [segs]);
   return (
     <section className="panel transcript">
       <h2>Transcript (English)</h2>
