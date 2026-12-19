@@ -73,7 +73,7 @@ ws.on("message", (data) => {
     return;
   }
   events.push({ at: Math.round(performance.now() - t0), ...m });
-  if (m.type === "asr_open") console.log(`[${rel()}] asr_open (Fireworks stream connected)`);
+  if (m.type === "asr_open") console.log(`[${rel()}] asr_open (relay STT ready)`);
   else if (m.type === "segment") console.log(`[${rel()}] ${m.final ? "FINAL  " : "partial"} ${m.id}: ${m.text}`);
   else console.log(`[${rel()}] ${JSON.stringify(m)}`);
 });
