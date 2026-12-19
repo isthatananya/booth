@@ -44,7 +44,7 @@ export async function fireworksTranslate(opts: {
     body: JSON.stringify({
       model: opts.model,
       temperature: 0,
-      max_tokens: 256,
+      max_tokens: 512, // reasoning_content counts here too; 256 occasionally left content empty
       messages: [
         { role: "system", content: sys },
         { role: "user", content: opts.text },
