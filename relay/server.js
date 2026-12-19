@@ -1,29 +1,60 @@
-// Booth relay: browser mic (PCM16 16 kHz mono) -> Fireworks streaming ASR -> Convex.
-// The browser cannot hold the Fireworks key, so this process adds it.
+// Booth relay: browser mic (PCM16 16 kHz mono) -> speech to text -> Convex.
+// The browser cannot hold the STT key, so this process adds it.
 //
-// Fireworks sends {segments:[{id,text}]} messages that rewrite segments by id.
-// There is no per-segment final flag, so a segment is treated as final when
-//   (a) a segment with a higher id appears, or
-//   (b) it has not changed for FINAL_IDLE_MS, or
-//   (c) the stream ends (checkpoint "final").
+// STT_PROVIDER selects the speech-to-text path:
+//   groq (default)   Groq's open-weight Whisper (whisper-large-v3-turbo), chunked:
+//                    every 1.5 s of new audio is sent with 0.5 s of overlap from
+//                    the previous window; the overlap is trimmed word-wise.
+//   faster-whisper   Fallback: open-weight Whisper run locally in this process
+//                    via relay/whisper_worker.py (pip install faster-whisper).
+//   fireworks        Legacy Fireworks streaming ASR (wss). Fireworks deprecated
+//                    audio inference in June 2026; kept only for when it returns.
+//
+// In the Fireworks path segments rewrite by id with no final flag, so a
+// segment is final when a higher id appears, when it is unchanged for
+// FINAL_IDLE_MS, or when the stream ends. Chunked providers finalize a
+// segment when the next chunk arrives, after FINAL_IDLE_MS of silence, or on
+// stop — the same Convex ingest path for all three.
 import http from "node:http";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const FW_KEY = process.env.FIREWORKS_API_KEY;
 const CONVEX_URL = process.env.CONVEX_URL;
+const STT_PROVIDER = (process.env.STT_PROVIDER ?? "groq").toLowerCase();
+const FW_KEY = process.env.FIREWORKS_API_KEY;
 const ASR_URL =
   process.env.FW_ASR_URL ??
   "wss://audio-streaming.us-virginia-1.direct.fireworks.ai/v1/audio/transcriptions/streaming";
+const GROQ_KEY = process.env.GROQ_API_KEY;
+const GROQ_URL = process.env.GROQ_URL ?? "https://api.groq.com/openai/v1/audio/transcriptions";
+const GROQ_MODEL = process.env.GROQ_MODEL ?? "whisper-large-v3-turbo";
+const PYTHON_BIN = process.env.PYTHON_BIN ?? "python";
+const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "large-v3-turbo";
 const FINAL_IDLE_MS = Number(process.env.FINAL_IDLE_MS ?? 1500);
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
 
-if (!FW_KEY || !CONVEX_URL) {
-  console.error("Set FIREWORKS_API_KEY and CONVEX_URL");
+if (!CONVEX_URL) {
+  console.error("Set CONVEX_URL");
   process.exit(1);
 }
+if (STT_PROVIDER === "groq" && !GROQ_KEY) {
+  console.error("STT_PROVIDER=groq needs GROQ_API_KEY");
+  process.exit(1);
+}
+if (STT_PROVIDER === "fireworks" && !FW_KEY) {
+  console.error("STT_PROVIDER=fireworks needs FIREWORKS_API_KEY");
+  process.exit(1);
+}
+if (!["groq", "faster-whisper", "fireworks"].includes(STT_PROVIDER)) {
+  console.error(`Unknown STT_PROVIDER=${STT_PROVIDER} (groq | faster-whisper | fireworks)`);
+  process.exit(1);
+}
+
 const convex = new ConvexHttpClient(CONVEX_URL);
 const api = anyApi;
 
@@ -53,6 +84,125 @@ wss.on("connection", async (client, req) => {
   session.start();
 });
 
+// ---- PCM helpers (PCM16 16 kHz mono: 32 bytes per ms) ----
+const BYTES_PER_MS = 32;
+const CHUNK_MS = 1500;
+const OVERLAP_MS = 500;
+const CHUNK_BYTES = CHUNK_MS * BYTES_PER_MS;
+const OVERLAP_BYTES = OVERLAP_MS * BYTES_PER_MS;
+const MIN_TAIL_BYTES = 300 * BYTES_PER_MS;
+
+function toWav(pcm) {
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0, "ascii");
+  h.writeUInt32LE(36 + pcm.length, 4);
+  h.write("WAVEfmt ", 8, "ascii");
+  h.writeUInt32LE(16, 16); // fmt chunk size
+  h.writeUInt16LE(1, 20); // PCM
+  h.writeUInt16LE(1, 22); // mono
+  h.writeUInt32LE(16000, 24); // sample rate
+  h.writeUInt32LE(32000, 28); // byte rate
+  h.writeUInt16LE(2, 32); // block align
+  h.writeUInt16LE(16, 34); // bits per sample
+  h.write("data", 36, "ascii");
+  h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+const normWord = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+// Drop the words a new chunk repeats from the tail of the previous chunk
+// (the 0.5 s audio overlap comes back as overlapping text).
+function trimOverlap(prevText, newText) {
+  const prev = prevText.split(/\s+/).filter(Boolean);
+  const next = newText.split(/\s+/).filter(Boolean);
+  const max = Math.min(prev.length, next.length, 10);
+  for (let k = max; k >= 1; k--) {
+    let same = true;
+    for (let i = 0; i < k; i++) {
+      if (normWord(prev[prev.length - k + i]) !== normWord(next[i])) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return next.slice(k).join(" ");
+  }
+  return next.join(" ");
+}
+
+// ---- Providers: audio (PCM16) -> text ----
+async function groqTranscribe(pcm, { language, prompt }) {
+  const form = new FormData();
+  form.append("file", new Blob([toWav(pcm)], { type: "audio/wav" }), "chunk.wav");
+  form.append("model", GROQ_MODEL);
+  form.append("language", language);
+  form.append("response_format", "json");
+  form.append("temperature", "0");
+  if (prompt) form.append("prompt", prompt.slice(0, 800));
+  const res = await fetch(GROQ_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${GROQ_KEY}` },
+    body: form,
+  });
+  if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const json = await res.json();
+  return String(json.text ?? "").trim();
+}
+
+// One persistent python worker; requests are JSON lines with base64 PCM.
+let localWorker = null;
+let localChain = Promise.resolve();
+function startLocalWorker() {
+  if (localWorker) return localWorker;
+  const here = dirname(fileURLToPath(import.meta.url));
+  const child = spawn(PYTHON_BIN, [join(here, "whisper_worker.py")], {
+    env: { ...process.env, WHISPER_MODEL },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const pending = [];
+  let buf = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      const r = pending.shift();
+      if (r) r(line);
+    }
+  });
+  child.on("exit", (code) => {
+    console.error("whisper worker exited", code);
+    while (pending.length) pending.shift()(JSON.stringify({ error: "worker exited" }));
+    localWorker = null;
+  });
+  localWorker = {
+    transcribe(req) {
+      return new Promise((resolve) => {
+        pending.push(resolve);
+        child.stdin.write(JSON.stringify(req) + "\n");
+      });
+    },
+  };
+  return localWorker;
+}
+function fasterWhisperTranscribe(pcm, { language, prompt }) {
+  // faster-whisper is not thread-safe and the worker answers in order.
+  const run = localChain.then(async () => {
+    const line = await startLocalWorker().transcribe({
+      pcm_b64: pcm.toString("base64"),
+      language,
+      prompt,
+    });
+    const j = safeJson(line);
+    if (!j || j.error) throw new Error(`faster-whisper: ${j?.error ?? "bad worker reply"}`);
+    return String(j.text ?? "").trim();
+  });
+  localChain = run.catch(() => {});
+  return run;
+}
+
 class Session {
   constructor(client, slug, speakerKey, prompt) {
     this.client = client;
@@ -60,15 +210,91 @@ class Session {
     this.speakerKey = speakerKey;
     this.prompt = prompt;
     this.streamSec = Math.floor(Date.now() / 1000); // namespaces segment ids per stream
-    this.segs = new Map(); // asrId -> {text, final, timer}
+    this.segs = new Map(); // segId -> {text, final, timer, receivedAt}
     this.pending = new Map(); // segKey -> latest ingest payload (coalesced)
     this.draining = false;
     this.preOpen = [];
     this.closed = false;
+    this.language = "en";
   }
 
   start() {
-    const q = new URLSearchParams({ language: "en" });
+    if (STT_PROVIDER === "fireworks") return this.startFireworks();
+
+    // Chunked providers (groq, faster-whisper): no persistent upstream.
+    this.pendingAudio = Buffer.alloc(0);
+    this.overlapTail = Buffer.alloc(0);
+    this.lastText = "";
+    this.chunkIdx = 0;
+    this.chain = Promise.resolve();
+    this.stopping = false;
+    this.status({ type: "asr_open" });
+
+    this.client.on("message", (data, isBinary) => {
+      if (!isBinary) {
+        const msg = safeJson(data);
+        if (msg?.type === "stop") this.stop();
+        return;
+      }
+      if (this.stopping) return;
+      this.pendingAudio = Buffer.concat([this.pendingAudio, data]);
+      while (this.pendingAudio.length >= CHUNK_BYTES) {
+        const fresh = this.pendingAudio.subarray(0, CHUNK_BYTES);
+        this.pendingAudio = this.pendingAudio.subarray(CHUNK_BYTES);
+        this.dispatchChunk(fresh);
+      }
+    });
+    this.client.on("close", () => this.stop());
+  }
+
+  dispatchChunk(fresh) {
+    const window = Buffer.concat([this.overlapTail, fresh]);
+    this.overlapTail = window.subarray(Math.max(0, window.length - OVERLAP_BYTES));
+    const idx = this.chunkIdx++;
+    this.chain = this.chain.then(() => this.transcribeChunk(idx, window));
+  }
+
+  async transcribeChunk(idx, pcm) {
+    let text;
+    try {
+      text =
+        STT_PROVIDER === "groq"
+          ? await groqTranscribe(pcm, { language: this.language, prompt: this.prompt })
+          : await fasterWhisperTranscribe(pcm, { language: this.language, prompt: this.prompt });
+    } catch (e) {
+      console.error("stt chunk failed", e.message);
+      this.status({ type: "error", message: `STT: ${e.message}` });
+      return;
+    }
+    const receivedAt = Date.now();
+    const trimmed = trimOverlap(this.lastText, text);
+    if (!trimmed) return;
+    this.lastText = this.lastText ? `${this.lastText} ${trimmed}` : trimmed;
+    // The previous chunk's segment is done now that the next one has text.
+    if (idx > 0) this.finalize(String(idx - 1));
+    this.update(String(idx), trimmed, receivedAt);
+  }
+
+  stop() {
+    if (this.closed) return;
+    this.closed = true;
+    if (STT_PROVIDER === "fireworks") return this.stopFireworks();
+    this.stopping = true;
+    // Flush whatever audio is left as a last chunk.
+    if (this.pendingAudio.length >= MIN_TAIL_BYTES) {
+      const fresh = this.pendingAudio;
+      this.pendingAudio = Buffer.alloc(0);
+      this.dispatchChunk(fresh);
+    }
+    this.chain = this.chain.then(() => {
+      for (const id of this.segs.keys()) this.finalize(id);
+      if (this.client.readyState === WebSocket.OPEN) this.client.close(1000, "asr closed");
+    });
+  }
+
+  // ---- Legacy Fireworks streaming path ----
+  startFireworks() {
+    const q = new URLSearchParams({ language: this.language });
     if (this.prompt) q.set("prompt", this.prompt.slice(0, 1000));
     this.up = new WebSocket(`${ASR_URL}?${q}`, { headers: { Authorization: FW_KEY } });
 
@@ -103,9 +329,7 @@ class Session {
     this.client.on("close", () => this.stop());
   }
 
-  stop() {
-    if (this.closed) return;
-    this.closed = true;
+  stopFireworks() {
     if (this.up.readyState === WebSocket.OPEN) {
       this.up.send(JSON.stringify({ checkpoint_id: "final" }));
       setTimeout(() => this.up.close(), 5000); // in case the final checkpoint never returns
@@ -137,6 +361,7 @@ class Session {
     }
   }
 
+  // ---- Segment plumbing shared by all providers ----
   update(id, text, receivedAt) {
     let seg = this.segs.get(id);
     if (!seg) {
@@ -211,4 +436,4 @@ function safeJson(data) {
   }
 }
 
-server.listen(PORT, () => console.log(`booth relay on :${PORT}`));
+server.listen(PORT, () => console.log(`booth relay on :${PORT} (stt: ${STT_PROVIDER})`));
