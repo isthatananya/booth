@@ -149,6 +149,18 @@ export const ingest = mutation({
   handler: (ctx, a) => ingestSegment(ctx, a),
 });
 
+// Full English transcript (finished segments, talk order) for export.
+export const transcript = query({
+  args: { roomId: v.id("rooms") },
+  handler: async (ctx, { roomId }) => {
+    const rows = await ctx.db
+      .query("segments")
+      .withIndex("by_room_seq", (q) => q.eq("roomId", roomId))
+      .take(5000);
+    return rows.filter((r) => r.final && r.text.trim()).map((r) => r.text.trim());
+  },
+});
+
 // English transcript for the organizer view.
 export const recent = query({
   args: { roomId: v.id("rooms"), limit: v.optional(v.number()) },

@@ -160,6 +160,30 @@ export const forRoom = query({
   },
 });
 
+// Transcript export: every finished caption in one language, in talk order.
+export const transcript = query({
+  args: { roomId: v.id("rooms"), lang },
+  handler: async (ctx, { roomId, lang: l }) => {
+    const rows = await ctx.db
+      .query("captions")
+      .withIndex("by_room_lang_seq", (q) => q.eq("roomId", roomId).eq("lang", l))
+      .take(5000);
+    return rows.filter((r) => r.mode === "fast" && r.final && r.text.trim()).map((r) => r.text.trim());
+  },
+});
+
+// Languages that have at least one caption, for the export menu.
+export const transcriptLangs = query({
+  args: { roomId: v.id("rooms") },
+  handler: async (ctx, { roomId }) => {
+    const rows = await ctx.db
+      .query("captions")
+      .withIndex("by_room_seq", (q) => q.eq("roomId", roomId))
+      .take(5000);
+    return [...new Set(rows.filter((r) => r.mode === "fast").map((r) => r.lang))];
+  },
+});
+
 function pct(sorted: number[], p: number) {
   if (!sorted.length) return null;
   const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);

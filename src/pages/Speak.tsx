@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
+import { useConvex, useQuery } from "convex/react";
+import { downloadTranscript } from "../transcript";
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -89,6 +90,7 @@ export default function Speak({ slug }: { slug: string }) {
         <LagMeter roomId={room._id} />
         <Transcript roomId={room._id} />
         <Questions roomId={room._id} />
+        <Export roomId={room._id} roomName={room.name} slug={slug} live={live !== "off"} />
       </div>
 
       {bigQr && (
@@ -112,6 +114,60 @@ export default function Speak({ slug }: { slug: string }) {
         </div>
       )}
     </main>
+  );
+}
+
+// Transcript export: English plus every language that has captions. Offered
+// while live too, but the hint makes clear it is complete once the talk ends.
+function Export({
+  roomId,
+  roomName,
+  slug,
+  live,
+}: {
+  roomId: Id<"rooms">;
+  roomName: string;
+  slug: string;
+  live: boolean;
+}) {
+  const convex = useConvex();
+  const langs = useQuery(api.captions.transcriptLangs, { roomId });
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function get(code: string) {
+    setBusy(code);
+    try {
+      if (code === "en") {
+        const lines = await convex.query(api.segments.transcript, { roomId });
+        downloadTranscript({ roomName, slug, langLabel: "English (original)", langCode: "en", lines });
+      } else {
+        const l = LANGS.find((x) => x.code === code)!;
+        const lines = await convex.query(api.captions.transcript, { roomId, lang: l.code });
+        downloadTranscript({ roomName, slug, langLabel: l.en, langCode: l.code, lines });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const options = [
+    { code: "en", label: "English" },
+    ...LANGS.filter((l) => langs?.includes(l.code)).map((l) => ({ code: l.code, label: l.en })),
+  ];
+  return (
+    <section className="panel export">
+      <h2>Transcript</h2>
+      <p className="muted small">
+        {live ? "Complete once you stop. " : ""}Plain text, one caption per line.
+      </p>
+      <div className="export-list">
+        {options.map((o) => (
+          <button key={o.code} type="button" className="secondary" disabled={busy !== null} onClick={() => get(o.code)}>
+            {busy === o.code ? "Preparing…" : `Download ${o.label}`}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

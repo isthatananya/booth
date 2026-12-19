@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useConvex, useMutation, useQuery } from "convex/react";
+import { downloadTranscript } from "../transcript";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { LANGS, dirOf, fmtMs, type Lang } from "../lib";
@@ -88,11 +89,50 @@ export default function Listen({ slug }: { slug: string }) {
               </option>
             ))}
           </select>
+          <DownloadOwn roomId={room._id} roomName={room.name} slug={slug} lang={lang} />
         </div>
       </header>
       <Captions roomId={room._id} lang={lang} mode={mode} />
       <Ask slug={slug} lang={lang} />
     </main>
+  );
+}
+
+// The listener's own language as a .txt, for after the talk.
+function DownloadOwn({
+  roomId,
+  roomName,
+  slug,
+  lang,
+}: {
+  roomId: Id<"rooms">;
+  roomName: string;
+  slug: string;
+  lang: Lang;
+}) {
+  const convex = useConvex();
+  const [busy, setBusy] = useState(false);
+  const l = LANGS.find((x) => x.code === lang)!;
+  async function get() {
+    setBusy(true);
+    try {
+      const lines = await convex.query(api.captions.transcript, { roomId, lang });
+      downloadTranscript({ roomName, slug, langLabel: l.en, langCode: l.code, lines });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="secondary listen-download"
+      onClick={get}
+      disabled={busy}
+      aria-label={`Download the ${l.en} transcript`}
+      title={`Download the ${l.en} transcript`}
+    >
+      {busy ? "…" : "↓ .txt"}
+    </button>
   );
 }
 

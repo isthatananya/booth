@@ -70,6 +70,11 @@ input, select {
 button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 0.45rem 0.8rem; font-size: 0.9rem; }
 .qr button.secondary { color: #1b1a17; border-color: #e6e1d6; }
 .join { margin-top: 1.5rem; }
+.export { grid-column: 2 / 4; }
+.export p { margin: 0 0 0.75rem; }
+.export-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.listen-download { font-size: 0.8rem; padding: 0.4rem 0.6rem; }
+@media (max-width: 860px) { .export { grid-column: auto; } }
 /* Full-screen QR for the projector */
 .qr-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.75); display: grid; place-items: center; z-index: 10; padding: 16px; }
 .qr-big { background: #fff; color: #1b1a17; border-radius: var(--radius); padding: 24px; text-align: center; max-width: 100%; }
