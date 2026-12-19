@@ -44,6 +44,7 @@ export default defineSchema({
     firstDraft: v.string(),
     version: v.number(),
     final: v.boolean(),
+    generating: v.optional(v.boolean()), // true while translation tokens are still streaming in
     revisions: v.number(),
     wordsChangedShare: v.optional(v.number()), // set when final
     delayMs: v.number(), // ASR receive -> caption write, latest version

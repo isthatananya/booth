@@ -23,6 +23,12 @@ export function wordsChangedShare(a: string, b: string) {
 }
 
 // Versioned write: a slower, older translation never overwrites a newer one.
+// Streaming: a translation arrives as several writes of the same version with
+// complete=false (text growing) and one last write with complete=true.
+//  - Same version, still generating: the text grows in place.
+//  - Newer version while streaming: the row only switches once the new text
+//    is at least as long as what is on screen, so a caption never shrinks to
+//    a fragment and grows back.
 export const write = internalMutation({
   args: {
     roomId: v.id("rooms"),
@@ -33,11 +39,13 @@ export const write = internalMutation({
     text: v.string(),
     version: v.number(),
     final: v.boolean(),
+    complete: v.optional(v.boolean()), // default true (non-streaming write)
     asrReceivedAt: v.number(),
     micLeftAt: v.optional(v.number()),
     model: v.string(),
   },
   handler: async (ctx, a) => {
+    const complete = a.complete ?? true;
     const delayMs = Math.max(0, Date.now() - a.asrReceivedAt);
     const existing = await ctx.db
       .query("captions")
@@ -47,6 +55,7 @@ export const write = internalMutation({
       .unique();
 
     if (!existing) {
+      if (!a.text.trim()) return;
       await ctx.db.insert("captions", {
         roomId: a.roomId,
         segmentId: a.segmentId,
@@ -57,22 +66,44 @@ export const write = internalMutation({
         firstDraft: a.text,
         version: a.version,
         final: a.final,
+        generating: !complete,
         revisions: 0,
-        wordsChangedShare: a.final ? 0 : undefined,
+        wordsChangedShare: a.final && complete ? 0 : undefined,
         delayMs,
         micLeftAt: a.micLeftAt,
         model: a.model,
       });
       return;
     }
-    if (existing.final || a.version <= existing.version) return; // stale
+    if (existing.final && !existing.generating) return; // finished finals are frozen
+    if (a.version < existing.version) return; // stale
+
+    if (a.version === existing.version) {
+      if (!existing.generating) return; // this version already finished
+      // Same translation, more tokens.
+      const firstDraft = existing.revisions === 0 ? a.text : existing.firstDraft;
+      await ctx.db.patch(existing._id, {
+        text: a.text,
+        generating: !complete,
+        firstDraft,
+        wordsChangedShare: a.final && complete ? wordsChangedShare(firstDraft, a.text) : undefined,
+        delayMs,
+        model: a.model,
+      });
+      return;
+    }
+
+    // Newer version. Hold a streamed fragment until it is no shorter than the
+    // caption already shown.
+    if (!complete && a.text.length < existing.text.length) return;
     const changed = existing.text !== a.text;
     await ctx.db.patch(existing._id, {
       text: a.text,
       version: a.version,
       final: a.final,
+      generating: !complete,
       revisions: existing.revisions + (changed ? 1 : 0),
-      wordsChangedShare: a.final ? wordsChangedShare(existing.firstDraft, a.text) : undefined,
+      wordsChangedShare: a.final && complete ? wordsChangedShare(existing.firstDraft, a.text) : undefined,
       delayMs,
       micLeftAt: a.micLeftAt ?? existing.micLeftAt,
       model: a.model,
@@ -95,7 +126,7 @@ export const reportRender = mutation({
       patch.e2eMs = ms;
       patch.renderedAt = Date.now();
     }
-    if (final && c.finalE2eMs == null) patch.finalE2eMs = ms;
+    if (final && c.final && !c.generating && c.finalE2eMs == null) patch.finalE2eMs = ms;
     if (Object.keys(patch).length) await ctx.db.patch(captionId, patch);
   },
 });
@@ -118,6 +149,7 @@ export const forRoom = query({
         seq: r.seq,
         text: r.text,
         final: r.final,
+        generating: r.generating ?? false,
         delayMs: r.delayMs,
         micLeftAt: r.micLeftAt ?? null,
         e2eMs: r.e2eMs ?? null,

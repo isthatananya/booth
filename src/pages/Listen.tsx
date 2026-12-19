@@ -137,7 +137,7 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
       if (c.e2eMs == null && !reportedFirst.current.has(c._id)) {
         reportedFirst.current.add(c._id);
         void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt, final: c.final });
-      } else if (c.final && c.finalE2eMs == null && !reportedFinal.current.has(c._id)) {
+      } else if (c.final && !c.generating && c.finalE2eMs == null && !reportedFinal.current.has(c._id)) {
         reportedFinal.current.add(c._id);
         void reportRender({ captionId: c._id, e2eMs: Date.now() - c.micLeftAt, final: true });
       }
