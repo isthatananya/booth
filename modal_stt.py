@@ -48,21 +48,38 @@ def _get_model():
     return _model
 
 
-# Small GPU: L4 (24 GB, fp16). Scales to zero between listeners.
-@app.function(image=image, gpu="L4", min_containers=0, scaledown_window=120, timeout=120)
+# Small GPU: L4 (24 GB, fp16). Scales to zero between listeners; stays warm
+# for 5 minutes after the last chunk so a pause mid-talk doesn't pay a cold start.
+# (max_containers=1 was tried: it adds a ~4 s platform wait to every call.)
+@app.function(image=image, gpu="L4", min_containers=0, scaledown_window=300, timeout=120)
 @modal.fastapi_endpoint(method="POST")
 def transcribe(body: dict) -> dict:
+    import time
+
     import numpy as np
 
+    t_enter = time.perf_counter()
     try:
         pcm = np.frombuffer(base64.b64decode(body["pcm_b64"]), dtype=np.int16).astype(np.float32) / 32768.0
+        t0 = time.perf_counter()
         segments, _ = _get_model().transcribe(
             pcm,
             language=body.get("language") or "en",
             initial_prompt=body.get("prompt") or None,
             beam_size=1,
+            best_of=1,
+            temperature=0.0,
+            without_timestamps=True,
+            condition_on_previous_text=False,
             vad_filter=False,
         )
-        return {"text": "".join(s.text for s in segments).strip()}
+        text = "".join(s.text for s in segments).strip()
+        t_end = time.perf_counter()
+        return {
+            "text": text,
+            "compute_ms": round((t_end - t0) * 1000, 1),
+            "pre_ms": round((t0 - t_enter) * 1000, 1),
+            "fn_ms": round((t_end - t_enter) * 1000, 1),
+        }
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
