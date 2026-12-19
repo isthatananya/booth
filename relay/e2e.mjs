@@ -41,7 +41,9 @@ console.log(`audio: ${WAV} (${audioMs.toFixed(0)} ms), room ${SLUG}, relay ${URL
 
 const t0 = performance.now();
 const rel = () => `${Math.round(performance.now() - t0)} ms`;
-const ws = new WebSocket(`${URL.replace(/\/$/, "")}/stream?room=${encodeURIComponent(SLUG)}&key=${encodeURIComponent(KEY)}`);
+const ws = new WebSocket(`${URL.replace(/\/$/, "")}/stream?room=${encodeURIComponent(SLUG)}&key=${encodeURIComponent(KEY)}`, {
+  headers: { Origin: arg("origin", "https://booth-red.vercel.app") },
+});
 ws.binaryType = "arraybuffer";
 const events = [];
 
