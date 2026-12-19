@@ -27,4 +27,6 @@ dist-ssr
 .env.*
 !.env.example
 bench/.cache/
+bench/data/
+bench/out/
 __pycache__/

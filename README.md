@@ -4,7 +4,8 @@ Live captions of one speaker, in each listener's own language, on their own phon
 (speech to text and translation) runs on open-weight models hosted by Fireworks; translation goes
 through Nexus Auto (`model: "auto"`). Convex fans each caption out to every phone with a live query.
 
-Benchmark (delay and chrF++ on FLEURS, standard vs Ultra-fast serving): coming, see `bench/`.
+Benchmark (delay and chrF++ on FLORES/FLEURS text, standard vs Ultra-fast serving of the same
+weights): `bench/` — `node bench/fetch_data.mjs`, `node bench/run.mjs`, `python bench/score.py`.
 
 ## How it works
 
