@@ -44,7 +44,8 @@ export async function fireworksTranslate(opts: {
     body: JSON.stringify({
       model: opts.model,
       temperature: 0,
-      max_tokens: 512, // reasoning_content counts here too; 256 occasionally left content empty
+      max_tokens: 120, // captions are short; reasoning is off below
+      reasoning_effort: "none", // no reasoning_content: cuts caption latency and keeps output in content
       messages: [
         { role: "system", content: sys },
         { role: "user", content: opts.text },
