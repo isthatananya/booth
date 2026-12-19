@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 
 // Translate a changing segment once it has this many new words since the
@@ -8,18 +8,19 @@ export const RETRANSLATE_EVERY_WORDS = 3;
 
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
-// Called by the relay (live mic) and by the demo player (recorded turns).
-export const ingest = mutation({
-  args: {
-    slug: v.string(),
-    speakerKey: v.string(),
-    segId: v.string(), // unique per room, e.g. "<streamStartSec>-<asrId>"
-    seq: v.number(), // sort key
-    text: v.string(),
-    final: v.boolean(),
-    asrReceivedAt: v.number(),
-  },
-  handler: async (ctx, a) => {
+export type IngestArgs = {
+  slug: string;
+  speakerKey: string;
+  segId: string; // unique per room, e.g. "<streamStartSec>-<asrId>"
+  seq: number; // sort key
+  text: string;
+  final: boolean;
+  asrReceivedAt: number;
+};
+
+// Shared by the relay's `ingest` mutation (live mic) and the demo player
+// (recorded turns), which calls it directly inside a scheduled tick.
+export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
     const room = await ctx.db
       .query("rooms")
       .withIndex("by_slug", (q) => q.eq("slug", a.slug))
@@ -80,7 +81,20 @@ export const ingest = mutation({
         mode: "standard",
       });
     }
+}
+
+// Called by the relay (live mic); the demo player calls ingestSegment directly.
+export const ingest = mutation({
+  args: {
+    slug: v.string(),
+    speakerKey: v.string(),
+    segId: v.string(),
+    seq: v.number(),
+    text: v.string(),
+    final: v.boolean(),
+    asrReceivedAt: v.number(),
   },
+  handler: (ctx, a) => ingestSegment(ctx, a),
 });
 
 // English transcript for the organizer view.

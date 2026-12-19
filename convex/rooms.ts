@@ -1,6 +1,8 @@
 import { v } from "convex/values";
 import { mutation, query, internalQuery } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { lang } from "./schema";
+import { DEMO_SLUG, demoRoomFields } from "./demo";
 
 function randomId(n: number) {
   const abc = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -41,6 +43,7 @@ export const get = query({
       name: room.name,
       langs: room.langs,
       isDemo: room.isDemo,
+      compare: room.compare ?? false,
       lastListenerAt: room.lastListenerAt ?? null,
     };
   },
@@ -61,12 +64,22 @@ export const checkSpeaker = query({
 export const heartbeat = mutation({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
-    const room = await ctx.db
+    let room = await ctx.db
       .query("rooms")
       .withIndex("by_slug", (q) => q.eq("slug", slug))
       .unique();
+    if (!room) {
+      if (slug !== DEMO_SLUG) return;
+      const id = await ctx.db.insert("rooms", demoRoomFields());
+      room = await ctx.db.get(id);
+    }
     if (!room) return;
-    await ctx.db.patch(room._id, { lastListenerAt: Date.now() });
+    const now = Date.now();
+    await ctx.db.patch(room._id, { lastListenerAt: now });
+    if (room.isDemo && (room.demoScheduledAt == null || now - room.demoScheduledAt > 4000)) {
+      await ctx.db.patch(room._id, { demoScheduledAt: now });
+      await ctx.scheduler.runAfter(500, internal.demo.tick, { roomId: room._id });
+    }
   },
 });
 

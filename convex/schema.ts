@@ -14,6 +14,7 @@ export default defineSchema({
     compare: v.optional(v.boolean()), // F4: also translate on the standard deployment
     glossary: v.optional(v.array(v.string())),
     lastListenerAt: v.optional(v.number()),
+    demoScheduledAt: v.optional(v.number()), // demo player chain heartbeat
   }).index("by_slug", ["slug"]),
 
   // One row per ASR segment id. `version` bumps on every text change.
