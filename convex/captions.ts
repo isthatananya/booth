@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { lang } from "./schema";
 
 const mode = v.union(v.literal("fast"), v.literal("standard"));
@@ -34,6 +34,7 @@ export const write = internalMutation({
     version: v.number(),
     final: v.boolean(),
     asrReceivedAt: v.number(),
+    micLeftAt: v.optional(v.number()),
     model: v.string(),
   },
   handler: async (ctx, a) => {
@@ -59,6 +60,7 @@ export const write = internalMutation({
         revisions: 0,
         wordsChangedShare: a.final ? 0 : undefined,
         delayMs,
+        micLeftAt: a.micLeftAt,
         model: a.model,
       });
       return;
@@ -72,7 +74,23 @@ export const write = internalMutation({
       revisions: existing.revisions + (changed ? 1 : 0),
       wordsChangedShare: a.final ? wordsChangedShare(existing.firstDraft, a.text) : undefined,
       delayMs,
+      micLeftAt: a.micLeftAt ?? existing.micLeftAt,
       model: a.model,
+    });
+  },
+});
+
+// Called by a listener tab the moment a final caption renders: e2eMs is the
+// browser clock difference from when the window's last sample left the mic
+// (micLeftAt, stamped by the speaker page) to now. First render wins.
+export const reportRender = mutation({
+  args: { captionId: v.id("captions"), e2eMs: v.number() },
+  handler: async (ctx, { captionId, e2eMs }) => {
+    const c = await ctx.db.get(captionId);
+    if (!c || !c.final || c.e2eMs != null) return;
+    await ctx.db.patch(captionId, {
+      e2eMs: Math.max(0, Math.min(60_000, Math.round(e2eMs))),
+      renderedAt: Date.now(),
     });
   },
 });
@@ -96,6 +114,8 @@ export const forRoom = query({
         text: r.text,
         final: r.final,
         delayMs: r.delayMs,
+        micLeftAt: r.micLeftAt ?? null,
+        e2eMs: r.e2eMs ?? null,
         model: r.model,
         revisions: r.revisions,
       }));
@@ -119,11 +139,16 @@ export const stats = query({
       .take(60);
     const fast = rows.filter((r) => r.mode === "fast").slice(0, 20);
     const d = fast.map((r) => r.delayMs).sort((a, b) => a - b);
+    // True end-to-end: mic-leave stamp -> listener render, measured in the listener tab.
+    const e2e = fast.filter((r) => r.e2eMs != null).map((r) => r.e2eMs!).sort((a, b) => a - b);
     const finals = fast.filter((r) => r.final);
     return {
       n: d.length,
       medianMs: pct(d, 50),
       p90Ms: pct(d, 90),
+      e2eN: e2e.length,
+      e2eMedianMs: pct(e2e, 50),
+      e2eP90Ms: pct(e2e, 90),
       models: [...new Set(fast.map((r) => r.model))],
       meanRevisions: finals.length ? finals.reduce((s, r) => s + r.revisions, 0) / finals.length : null,
     };

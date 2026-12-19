@@ -27,6 +27,7 @@ export default defineSchema({
     final: v.boolean(),
     lastTranslatedWords: v.number(),
     asrReceivedAt: v.number(), // relay clock, ms, for the latest version
+    micLeftAt: v.optional(v.number()), // speaker clock, ms: when this window's last sample left the mic
   })
     .index("by_room_seg", ["roomId", "segId"])
     .index("by_room_seq", ["roomId", "seq"]),
@@ -46,6 +47,9 @@ export default defineSchema({
     revisions: v.number(),
     wordsChangedShare: v.optional(v.number()), // set when final
     delayMs: v.number(), // ASR receive -> caption write, latest version
+    micLeftAt: v.optional(v.number()), // speaker clock, ms: when the window's last sample left the mic
+    e2eMs: v.optional(v.number()), // true end-to-end: listener render time - micLeftAt (first final render)
+    renderedAt: v.optional(v.number()), // listener clock, ms, when e2eMs was measured
     model: v.string(), // exact served model id
   })
     .index("by_segment_lang_mode", ["segmentId", "lang", "mode"])

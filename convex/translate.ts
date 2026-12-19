@@ -72,6 +72,7 @@ export const segment = internalAction({
     text: v.string(),
     final: v.boolean(),
     asrReceivedAt: v.number(),
+    micLeftAt: v.optional(v.number()),
     langs: v.array(lang),
     glossary: v.array(v.string()),
     mode: v.union(v.literal("fast"), v.literal("standard")),
@@ -99,6 +100,7 @@ export const segment = internalAction({
             version: a.version,
             final: a.final,
             asrReceivedAt: a.asrReceivedAt,
+            micLeftAt: a.micLeftAt,
             model: r.model,
           });
         } catch (e) {

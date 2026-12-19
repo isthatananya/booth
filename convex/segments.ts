@@ -16,6 +16,7 @@ export type IngestArgs = {
   text: string;
   final: boolean;
   asrReceivedAt: number;
+  micLeftAt?: number;
 };
 
 // Shared by the relay's `ingest` mutation (live mic) and the demo player
@@ -49,6 +50,7 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
       version,
       final: a.final,
       asrReceivedAt: a.asrReceivedAt,
+      micLeftAt: a.micLeftAt ?? existing?.micLeftAt,
       lastTranslatedWords: shouldTranslate ? words : lastTranslated,
     };
     if (existing) await ctx.db.patch(existing._id, patch);
@@ -63,6 +65,7 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
       text,
       final: a.final,
       asrReceivedAt: a.asrReceivedAt,
+      micLeftAt: a.micLeftAt,
       langs: room.langs,
       glossary: room.glossary ?? [],
       mode: "fast",
@@ -76,6 +79,7 @@ export async function ingestSegment(ctx: MutationCtx, a: IngestArgs) {
         text,
         final: a.final,
         asrReceivedAt: a.asrReceivedAt,
+        micLeftAt: a.micLeftAt,
         langs: room.langs,
         glossary: room.glossary ?? [],
         mode: "standard",
@@ -93,6 +97,7 @@ export const ingest = mutation({
     text: v.string(),
     final: v.boolean(),
     asrReceivedAt: v.number(),
+    micLeftAt: v.optional(v.number()),
   },
   handler: (ctx, a) => ingestSegment(ctx, a),
 });
