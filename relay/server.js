@@ -2,9 +2,10 @@
 // The browser cannot hold the STT key, so this process adds it.
 //
 // STT_PROVIDER selects the speech-to-text path:
-//   groq (default)   Groq's open-weight Whisper (whisper-large-v3-turbo), chunked:
-//                    every 1.5 s of new audio is sent with 0.5 s of overlap from
-//                    the previous window; the overlap is trimmed word-wise.
+//   modal (default)  faster-whisper large-v3-turbo on Modal (modal_stt.py),
+//                    a scale-to-zero GPU web endpoint; chunked 1.5 s windows
+//                    with 0.5 s overlap.
+//   groq             Groq's open-weight Whisper (whisper-large-v3-turbo), same chunking.
 //   faster-whisper   Fallback: open-weight Whisper run locally in this process
 //                    via relay/whisper_worker.py (pip install faster-whisper).
 //   fireworks        Legacy Fireworks streaming ASR (wss). Fireworks deprecated
@@ -25,7 +26,7 @@ import { anyApi } from "convex/server";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CONVEX_URL = process.env.CONVEX_URL;
-const STT_PROVIDER = (process.env.STT_PROVIDER ?? "groq").toLowerCase();
+const STT_PROVIDER = (process.env.STT_PROVIDER ?? "modal").toLowerCase();
 const FW_KEY = process.env.FIREWORKS_API_KEY;
 const ASR_URL =
   process.env.FW_ASR_URL ??
@@ -33,6 +34,8 @@ const ASR_URL =
 const GROQ_KEY = process.env.GROQ_API_KEY;
 const GROQ_URL = process.env.GROQ_URL ?? "https://api.groq.com/openai/v1/audio/transcriptions";
 const GROQ_MODEL = process.env.GROQ_MODEL ?? "whisper-large-v3-turbo";
+const MODAL_STT_URL = process.env.MODAL_STT_URL;
+const MODAL_STT_TOKEN = process.env.MODAL_STT_TOKEN; // optional bearer, if the endpoint is protected
 const PYTHON_BIN = process.env.PYTHON_BIN ?? "python";
 const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "large-v3-turbo";
 const FINAL_IDLE_MS = Number(process.env.FINAL_IDLE_MS ?? 1500);
@@ -40,6 +43,10 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? "").split(",").filter(Bo
 
 if (!CONVEX_URL) {
   console.error("Set CONVEX_URL");
+  process.exit(1);
+}
+if (STT_PROVIDER === "modal" && !MODAL_STT_URL) {
+  console.error("STT_PROVIDER=modal needs MODAL_STT_URL");
   process.exit(1);
 }
 if (STT_PROVIDER === "groq" && !GROQ_KEY) {
@@ -50,8 +57,8 @@ if (STT_PROVIDER === "fireworks" && !FW_KEY) {
   console.error("STT_PROVIDER=fireworks needs FIREWORKS_API_KEY");
   process.exit(1);
 }
-if (!["groq", "faster-whisper", "fireworks"].includes(STT_PROVIDER)) {
-  console.error(`Unknown STT_PROVIDER=${STT_PROVIDER} (groq | faster-whisper | fireworks)`);
+if (!["modal", "groq", "faster-whisper", "fireworks"].includes(STT_PROVIDER)) {
+  console.error(`Unknown STT_PROVIDER=${STT_PROVIDER} (modal | groq | faster-whisper | fireworks)`);
   process.exit(1);
 }
 
@@ -146,6 +153,22 @@ async function groqTranscribe(pcm, { language, prompt }) {
   });
   if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const json = await res.json();
+  return String(json.text ?? "").trim();
+}
+
+// Modal endpoint (modal_stt.py): JSON in, JSON out, same body as the worker.
+async function modalTranscribe(pcm, { language, prompt }) {
+  const res = await fetch(MODAL_STT_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(MODAL_STT_TOKEN ? { Authorization: `Bearer ${MODAL_STT_TOKEN}` } : {}),
+    },
+    body: JSON.stringify({ pcm_b64: pcm.toString("base64"), language, prompt }),
+  });
+  if (!res.ok) throw new Error(`Modal STT ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const json = await res.json();
+  if (json.error) throw new Error(`Modal STT: ${json.error}`);
   return String(json.text ?? "").trim();
 }
 
@@ -257,10 +280,13 @@ class Session {
   async transcribeChunk(idx, pcm) {
     let text;
     try {
+      const opts = { language: this.language, prompt: this.prompt };
       text =
-        STT_PROVIDER === "groq"
-          ? await groqTranscribe(pcm, { language: this.language, prompt: this.prompt })
-          : await fasterWhisperTranscribe(pcm, { language: this.language, prompt: this.prompt });
+        STT_PROVIDER === "modal"
+          ? await modalTranscribe(pcm, opts)
+          : STT_PROVIDER === "groq"
+            ? await groqTranscribe(pcm, opts)
+            : await fasterWhisperTranscribe(pcm, opts);
     } catch (e) {
       console.error("stt chunk failed", e.message);
       this.status({ type: "error", message: `STT: ${e.message}` });
