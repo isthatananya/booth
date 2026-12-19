@@ -58,6 +58,7 @@ async function translate(key, { lang, model, source }) {
     model,
     temperature: 0,
     max_tokens: 256,
+    reasoning_effort: "none", // same caption config as the app: no reasoning tokens
     messages: [
       { role: "system", content: systemPrompt("en", lang) },
       { role: "user", content: source },
