@@ -1,0 +1,61 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const LANGS = ["hi", "bn", "es"] as const;
+export const lang = v.union(v.literal("hi"), v.literal("bn"), v.literal("es"));
+
+export default defineSchema({
+  rooms: defineTable({
+    slug: v.string(),
+    name: v.string(),
+    speakerKey: v.string(), // shared secret the relay passes to post segments
+    langs: v.array(lang),
+    isDemo: v.boolean(),
+    compare: v.optional(v.boolean()), // F4: also translate on the standard deployment
+    glossary: v.optional(v.array(v.string())),
+    lastListenerAt: v.optional(v.number()),
+  }).index("by_slug", ["slug"]),
+
+  // One row per ASR segment id. `version` bumps on every text change.
+  segments: defineTable({
+    roomId: v.id("rooms"),
+    segId: v.string(),
+    seq: v.number(), // numeric order for display
+    text: v.string(),
+    version: v.number(),
+    final: v.boolean(),
+    lastTranslatedWords: v.number(),
+    asrReceivedAt: v.number(), // relay clock, ms, for the latest version
+  })
+    .index("by_room_seg", ["roomId", "segId"])
+    .index("by_room_seq", ["roomId", "seq"]),
+
+  // One row per (segment, language, mode). Writes are versioned: an older
+  // translation never overwrites a newer one.
+  captions: defineTable({
+    roomId: v.id("rooms"),
+    segmentId: v.id("segments"),
+    seq: v.number(),
+    lang,
+    mode: v.union(v.literal("fast"), v.literal("standard")),
+    text: v.string(),
+    firstDraft: v.string(),
+    version: v.number(),
+    final: v.boolean(),
+    revisions: v.number(),
+    wordsChangedShare: v.optional(v.number()), // set when final
+    delayMs: v.number(), // ASR receive -> caption write, latest version
+    model: v.string(), // exact served model id
+  })
+    .index("by_segment_lang_mode", ["segmentId", "lang", "mode"])
+    .index("by_room_lang_seq", ["roomId", "lang", "seq"])
+    .index("by_room_seq", ["roomId", "seq"]),
+
+  questions: defineTable({
+    roomId: v.id("rooms"),
+    lang,
+    original: v.string(),
+    english: v.optional(v.string()),
+    model: v.optional(v.string()),
+  }).index("by_room", ["roomId"]),
+});

@@ -1,0 +1,131 @@
+import { v } from "convex/values";
+import { internalMutation, query } from "./_generated/server";
+import { lang } from "./schema";
+
+const mode = v.union(v.literal("fast"), v.literal("standard"));
+
+// Share of words changed between first draft and final (word-level edit
+// distance over the longer length).
+export function wordsChangedShare(a: string, b: string) {
+  const x = a.split(/\s+/).filter(Boolean);
+  const y = b.split(/\s+/).filter(Boolean);
+  const n = Math.max(x.length, y.length);
+  if (n === 0) return 0;
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[y.length] / n;
+}
+
+// Versioned write: a slower, older translation never overwrites a newer one.
+export const write = internalMutation({
+  args: {
+    roomId: v.id("rooms"),
+    segmentId: v.id("segments"),
+    seq: v.number(),
+    lang,
+    mode,
+    text: v.string(),
+    version: v.number(),
+    final: v.boolean(),
+    asrReceivedAt: v.number(),
+    model: v.string(),
+  },
+  handler: async (ctx, a) => {
+    const delayMs = Math.max(0, Date.now() - a.asrReceivedAt);
+    const existing = await ctx.db
+      .query("captions")
+      .withIndex("by_segment_lang_mode", (q) =>
+        q.eq("segmentId", a.segmentId).eq("lang", a.lang).eq("mode", a.mode),
+      )
+      .unique();
+
+    if (!existing) {
+      await ctx.db.insert("captions", {
+        roomId: a.roomId,
+        segmentId: a.segmentId,
+        seq: a.seq,
+        lang: a.lang,
+        mode: a.mode,
+        text: a.text,
+        firstDraft: a.text,
+        version: a.version,
+        final: a.final,
+        revisions: 0,
+        wordsChangedShare: a.final ? 0 : undefined,
+        delayMs,
+        model: a.model,
+      });
+      return;
+    }
+    if (existing.final || a.version <= existing.version) return; // stale
+    const changed = existing.text !== a.text;
+    await ctx.db.patch(existing._id, {
+      text: a.text,
+      version: a.version,
+      final: a.final,
+      revisions: existing.revisions + (changed ? 1 : 0),
+      wordsChangedShare: a.final ? wordsChangedShare(existing.firstDraft, a.text) : undefined,
+      delayMs,
+      model: a.model,
+    });
+  },
+});
+
+export const forRoom = query({
+  args: { roomId: v.id("rooms"), lang, mode: v.optional(mode), limit: v.optional(v.number()) },
+  handler: async (ctx, { roomId, lang: l, mode: m, limit }) => {
+    const want = m ?? "fast";
+    const rows = await ctx.db
+      .query("captions")
+      .withIndex("by_room_lang_seq", (q) => q.eq("roomId", roomId).eq("lang", l))
+      .order("desc")
+      .take((limit ?? 40) * 2);
+    return rows
+      .filter((r) => r.mode === want)
+      .slice(0, limit ?? 40)
+      .reverse()
+      .map((r) => ({
+        _id: r._id,
+        seq: r.seq,
+        text: r.text,
+        final: r.final,
+        delayMs: r.delayMs,
+        model: r.model,
+        revisions: r.revisions,
+      }));
+  },
+});
+
+function pct(sorted: number[], p: number) {
+  if (!sorted.length) return null;
+  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  return sorted[Math.max(0, i)];
+}
+
+// F3: organizer lag meter, median and p90 over the last 20 captions.
+export const stats = query({
+  args: { roomId: v.id("rooms") },
+  handler: async (ctx, { roomId }) => {
+    const rows = await ctx.db
+      .query("captions")
+      .withIndex("by_room_seq", (q) => q.eq("roomId", roomId))
+      .order("desc")
+      .take(60);
+    const fast = rows.filter((r) => r.mode === "fast").slice(0, 20);
+    const d = fast.map((r) => r.delayMs).sort((a, b) => a - b);
+    const finals = fast.filter((r) => r.final);
+    return {
+      n: d.length,
+      medianMs: pct(d, 50),
+      p90Ms: pct(d, 90),
+      models: [...new Set(fast.map((r) => r.model))],
+      meanRevisions: finals.length ? finals.reduce((s, r) => s + r.revisions, 0) / finals.length : null,
+    };
+  },
+});
