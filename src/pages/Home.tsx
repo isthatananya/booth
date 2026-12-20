@@ -252,7 +252,7 @@ export default function Home() {
                       >
                         {text}
                       </p>
-                      <span className="lp-meta">
+                      <span className="lp-meta" dir="ltr">
                         {isFinal ? `${DELAYS[turn][j]} ms · ${SERVED_MODEL}` : n ? "draft" : ""}
                       </span>
                     </div>

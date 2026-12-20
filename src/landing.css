@@ -107,6 +107,7 @@ body { overflow-x: clip; }
 .lp .lp-phone .lp-cap { font-size: 1.02rem; line-height: 1.4; color: #1b1a17; transition: color .25s; }
 .lp .lp-phone .lp-cap.lp-draft { color: #746d60; }
 .lp .lp-phone .lp-meta { font-size: 0.72rem; color: #6f6a60; font-variant-numeric: tabular-nums; }
+.lp .lp-phone[dir="rtl"] .lp-meta { text-align: right; } /* number and model read left to right, aligned with the caption */
 .lp .lp-phone[dir="rtl"] .lp-cap { font-family: "Noto Sans Arabic", var(--sans-lp); }
 .lp .lp-room .lp-foot { position: relative; margin-top: 12px; font-size: 0.78rem; color: var(--deep-muted); }
 @media (max-width: 560px) { .lp .lp-stage { grid-template-columns: minmax(0, 1fr); } }
