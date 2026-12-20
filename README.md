@@ -6,6 +6,12 @@ is open-weight models on **Fireworks** (`deepseek-v4p1-flash-1214-ultrafast` via
 `reasoning_effort: "none"`, max 120 tokens). Convex fans each caption out to every phone with a
 live query.
 
+**Live:** https://booth-red.vercel.app · demo room (no mic needed): https://booth-red.vercel.app/r/demo
+
+**Stack:** AssemblyAI (speech to text) · Fireworks Nexus (translation) · Convex (realtime backend,
+scheduling, live queries) · Railway (relay that holds the STT key) · Vercel (frontend). Built with
+Claude Code through `nexus claude`.
+
 > Fireworks deprecated audio inference in June 2026 (streaming ASR hosts return 503 and the REST
 > audio endpoint is not part of this key's Nexus plan), and the organizers allow only Fireworks
 > streaming ASR or AssemblyAI for STT. `STT_PROVIDER` picks the STT path: `assemblyai` (default),
@@ -23,7 +29,7 @@ weights): `bench/` — `node bench/fetch_data.mjs`, `node bench/run.mjs`, `pytho
 | Speech to text (default) | AssemblyAI Universal-Streaming v3, server-default speech model (`assemblyai-stt-3-7-realtime-agent`), `mode=min_latency`, `include_partial_turns=true` | `wss://streaming.assemblyai.com/v3/ws` from the relay (`STT_PROVIDER=assemblyai`) | partial Turns are drafts, `end_of_turn` Turns are finals; raw key in `Authorization` header |
 | Speech to text (fallback) | faster-whisper `large-v3-turbo` (open-weight Whisper), float16, beam 1, no timestamps, no VAD | Modal L4 GPU, scale to zero (`modal_stt.py`, `STT_PROVIDER=modal`; workspace `bhattacharya-ananya004`) | 1.5 s windows / 0.5 s overlap, relay-side |
 | Speech to text (other fallbacks) | Groq `whisper-large-v3-turbo`; local faster-whisper worker; legacy Fireworks streaming ASR | `STT_PROVIDER=groq` / `faster-whisper` / `fireworks` | not used by default |
-| Translation (captions) | Fireworks Nexus `deepseek-v4p1-flash-1214-ultrafast`, `reasoning_effort: "none"`, `max_tokens: 120`, temperature 0 | `api.fireworks.ai/inference/v1/chat/completions` from Convex actions (`FW_MODEL_FAST`) | en → hi, bn, es; served model id stored on every caption |
+| Translation (captions) | Fireworks Nexus `deepseek-v4p1-flash-1214-ultrafast`, `reasoning_effort: "none"`, `max_tokens: 120`, temperature 0 | `api.fireworks.ai/inference/v1/chat/completions` from Convex actions (`FW_MODEL_FAST`) | en → hi, bn, ta, te, mr, es, fr, ar; served model id stored on every caption |
 | Translation (compare column) | `deepseek-v4p1-flash-1214` (standard serving of the same weights) | same API (`FW_MODEL_STANDARD`), demo room compare toggle only | |
 | Benchmark | `deepseek-v4p1-flash-1214` vs `deepseek-v4p1-flash-1214-ultrafast`, `reasoning_effort: "none"`, max 256 tokens; chrF++ via sacrebleu | `bench/run.mjs`, `bench/score.py` | FLORES-101 devtest (FLEURS text), 200 sentences × 3 languages |
 | Realtime backend | Convex (queries, mutations, scheduled actions, live subscriptions) | cloud dev deployment `effervescent-pigeon-45` | |
