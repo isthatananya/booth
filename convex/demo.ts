@@ -15,8 +15,8 @@ export const DEMO_SLUG = "demo";
 const DEMO_TURNS = [
   "Good evening everyone, and welcome to the Booth demo room.",
   "Tonight I want to show you how live captions can reach every phone in this hall in the listener's own language.",
-  "The speech is transcribed by an open weight model running on Fireworks, with no app to install.",
-  "Each caption is then translated into Hindi, Bengali and Spanish in under a second.",
+  "The speech is transcribed by AssemblyAI, with no app to install.",
+  "Each caption is then translated into eight languages in under a second.",
   "Convex fans every translation out to all the phones through a live query.",
   "We keep the delay low by serving the model on the Ultra-fast deployment.",
   "The benchmark compares that against the standard deployment of the same model, sentence by sentence.",
