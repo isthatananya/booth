@@ -32,8 +32,9 @@ export default function Home() {
     <main className="home">
       <h1>Booth</h1>
       <p className="lede">
-        Your talk, captioned live in Hindi, Bengali and Spanish on every listener's own phone. Open-weight
-        models on Fireworks, no app to install.
+        Your talk, captioned live in eight languages (Hindi, Bengali, Tamil, Telugu, Marathi, Spanish,
+        French and Arabic) on every listener's own phone. Open-weight models on Fireworks, no app to
+        install.
       </p>
       <form onSubmit={onCreate} className="create">
         <label htmlFor="room-name">Room name</label>

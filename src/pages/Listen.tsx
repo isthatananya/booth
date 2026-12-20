@@ -128,10 +128,9 @@ function DownloadOwn({
       className="secondary listen-download"
       onClick={get}
       disabled={busy}
-      aria-label={`Download the ${l.en} transcript`}
-      title={`Download the ${l.en} transcript`}
+      aria-label={`Transcript: download ${l.en} as text`}
     >
-      {busy ? "…" : "↓ .txt"}
+      <span aria-hidden="true">↓ </span>Transcript
     </button>
   );
 }
@@ -168,7 +167,9 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
   // Block body on purpose: scrollIntoView can return a Promise, which an
   // effect must never return as its cleanup.
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    // Smooth scrolling only for people who have not asked for reduced motion.
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    end.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
   }, [caps]);
   // True end-to-end: report the browser-clock difference from the moment the
   // window's audio left the mic to the moment its caption renders here — once

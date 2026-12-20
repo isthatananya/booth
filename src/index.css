@@ -4,7 +4,8 @@
   --ink: #1b1a17;
   --muted: #6f6a60;
   --line: #e6e1d6;
-  --draft: #9c968a;
+  --line-strong: #8a8377; /* control boundaries: 3.5:1 on --bg (WCAG 1.4.11) */
+  --draft: #746d60; /* 4.8:1 on --bg, 5.1:1 on --surface (WCAG 1.4.3) */
   --accent: #c2410c;
   --accent-ink: #ffffff;
   --ok: #15803d;
@@ -22,9 +23,11 @@
     --ink: #f2efe8;
     --muted: #a39d91;
     --line: #2f2d29;
-    --draft: #7d776c;
+    --line-strong: #767066; /* 3.8:1 on --bg, 3.5:1 on --surface */
+    --draft: #968f83; /* 5.8:1 on --bg, 5.3:1 on --surface */
     --accent: #f97316;
     --accent-ink: #141311;
+    --err: #f87171; /* 6.7:1 on --bg; the light-theme red was 2.9:1 here */
   }
 }
 * { box-sizing: border-box; }
@@ -42,8 +45,8 @@ button {
   background: var(--accent); color: var(--accent-ink); cursor: pointer;
 }
 button:disabled { opacity: 0.5; cursor: default; }
-input, select {
-  font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line);
+input, select, textarea {
+  font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line-strong);
   border-radius: var(--radius); padding: 0.65rem 0.8rem; min-width: 0;
 }
 
@@ -72,7 +75,7 @@ button.secondary { background: transparent; color: var(--ink); border: 1px solid
 .join { margin-top: 1.5rem; }
 .glossary { grid-column: 1; }
 .glossary h2 label { cursor: pointer; }
-.glossary textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem 0.7rem; resize: vertical; }
+.glossary textarea { width: 100%; background: var(--bg); border-radius: var(--radius); padding: 0.6rem 0.7rem; resize: vertical; }
 .glossary-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 8px; }
 .glossary-row p { margin: 0; }
 .glossary [role="status"] { margin: 4px 0 0; min-height: 1.2em; }
@@ -111,9 +114,11 @@ button.secondary { background: transparent; color: var(--ink); border: 1px solid
 .langs .native { font-size: 1.4rem; }
 .listen { display: flex; flex-direction: column; height: 100dvh; max-width: 720px; margin: 0 auto; }
 .listen-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.head-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.listen-head { flex-wrap: wrap; }
+.head-id { min-width: 0; flex: 1 1 14rem; display: flex; flex-direction: column; gap: 2px; }
 .head-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
-.room-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps instead of truncating, so the full room name is always readable at 320px. */
+.room-name { font-weight: 600; overflow-wrap: anywhere; }
 .lat-line { font-variant-numeric: tabular-nums; }
 /* Compare toggle: Ultra-fast | Standard, the active half is accent */
 .seg { display: flex; padding: 0; background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
