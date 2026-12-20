@@ -44,8 +44,37 @@ export const get = query({
       langs: room.langs,
       isDemo: room.isDemo,
       compare: room.compare ?? false,
+      glossary: room.glossary ?? [],
       lastListenerAt: room.lastListenerAt ?? null,
     };
+  },
+});
+
+// Speaker-side glossary: names and terms kept as written. Used by the relay as
+// STT key terms (read at stream start) and by every translation call.
+export const GLOSSARY_MAX_TERMS = 100; // AssemblyAI keyterms_prompt limit
+export const GLOSSARY_MAX_TERM_LEN = 50;
+
+export const setGlossary = mutation({
+  args: { slug: v.string(), speakerKey: v.string(), terms: v.array(v.string()) },
+  handler: async (ctx, { slug, speakerKey, terms }) => {
+    const room = await ctx.db
+      .query("rooms")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (!room || room.speakerKey !== speakerKey) throw new Error("forbidden");
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const raw of terms) {
+      const t = raw.replace(/\s+/g, " ").trim().slice(0, GLOSSARY_MAX_TERM_LEN);
+      const k = t.toLowerCase();
+      if (!t || seen.has(k)) continue;
+      seen.add(k);
+      clean.push(t);
+      if (clean.length >= GLOSSARY_MAX_TERMS) break;
+    }
+    await ctx.db.patch(room._id, { glossary: clean });
+    return clean;
   },
 });
 

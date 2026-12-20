@@ -88,17 +88,29 @@ wss.on("connection", async (client, req) => {
   const url = new URL(req.url ?? "", "http://x");
   const slug = url.searchParams.get("room") ?? "";
   const speakerKey = url.searchParams.get("key") ?? "";
-  const prompt = url.searchParams.get("prompt") ?? ""; // F7 glossary terms
+  const urlPrompt = url.searchParams.get("prompt") ?? ""; // optional extra terms from the client
 
+  // Check the key and read the room's glossary in parallel, so the glossary
+  // adds no time before audio starts flowing.
   let ok = false;
+  let glossary = [];
   try {
-    ok = await convex.query(api.rooms.checkSpeaker, { slug, speakerKey });
+    const [isSpeaker, room] = await Promise.all([
+      convex.query(api.rooms.checkSpeaker, { slug, speakerKey }),
+      convex.query(api.rooms.get, { slug }).catch(() => null),
+    ]);
+    ok = isSpeaker;
+    glossary = Array.isArray(room?.glossary) ? room.glossary : [];
   } catch (e) {
     console.error("checkSpeaker failed", e);
   }
   if (!ok) return client.close(4001, "bad room or key");
 
-  const session = new Session(client, slug, speakerKey, prompt);
+  const terms = [...glossary, ...urlPrompt.split(",")]
+    .map((t) => String(t).trim())
+    .filter((t) => t && t.length <= 50)
+    .slice(0, 100);
+  const session = new Session(client, slug, speakerKey, terms);
   session.start();
 });
 
@@ -251,11 +263,12 @@ function fasterWhisperTranscribe(pcm, { language, prompt }) {
 }
 
 class Session {
-  constructor(client, slug, speakerKey, prompt) {
+  constructor(client, slug, speakerKey, terms) {
     this.client = client;
     this.slug = slug;
     this.speakerKey = speakerKey;
-    this.prompt = prompt;
+    this.terms = terms; // glossary: names and terms to keep as written
+    this.prompt = terms.join(", "); // Whisper-style providers take the terms as a prompt
     this.streamSec = Math.floor(Date.now() / 1000); // namespaces segment ids per stream
     this.segs = new Map(); // segId -> {text, final, timer, receivedAt}
     this.pending = new Map(); // segKey -> latest ingest payload (coalesced)
@@ -364,7 +377,8 @@ class Session {
     });
     if (AAI_MODE) q.set("mode", AAI_MODE);
     if (AAI_SPEECH_MODEL) q.set("speech_model", AAI_SPEECH_MODEL);
-    if (this.prompt) q.set("prompt", this.prompt.slice(0, 1700));
+    // AssemblyAI key terms: JSON-encoded array, at most 100 terms of 50 chars.
+    if (this.terms.length) q.set("keyterms_prompt", JSON.stringify(this.terms));
     this.frameLog = []; // { endMs, at }: audio position -> mic clock
     this.audioMs = 0;
     this.lastFrameAt = Date.now();

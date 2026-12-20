@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { downloadTranscript } from "../transcript";
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "../../convex/_generated/api";
@@ -90,6 +90,7 @@ export default function Speak({ slug }: { slug: string }) {
         <LagMeter roomId={room._id} />
         <Transcript roomId={room._id} />
         <Questions roomId={room._id} />
+        <Glossary slug={slug} speakerKey={key} saved={room.glossary} live={live !== "off"} />
         <Export roomId={room._id} roomName={room.name} slug={slug} live={live !== "off"} />
       </div>
 
@@ -114,6 +115,74 @@ export default function Speak({ slug }: { slug: string }) {
         </div>
       )}
     </main>
+  );
+}
+
+// Names and terms to keep as written. Saved on the room: translation uses
+// them at once; speech to text reads them when the mic starts.
+function Glossary({
+  slug,
+  speakerKey,
+  saved,
+  live,
+}: {
+  slug: string;
+  speakerKey: string;
+  saved: string[];
+  live: boolean;
+}) {
+  const setGlossary = useMutation(api.rooms.setGlossary);
+  const [text, setText] = useState(() => saved.join("\n"));
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [savedCount, setSavedCount] = useState(0);
+  const dirty = text.split("\n").map((t) => t.trim()).filter(Boolean).join("\n") !== saved.join("\n");
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("saving");
+    try {
+      const clean = await setGlossary({ slug, speakerKey, terms: text.split("\n") });
+      setText(clean.join("\n"));
+      setSavedCount(clean.length);
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  return (
+    <section className="panel glossary">
+      <h2>
+        <label htmlFor="glossary-terms">Glossary</label>
+      </h2>
+      <form onSubmit={save}>
+        <textarea
+          id="glossary-terms"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setStatus("idle");
+          }}
+          rows={4}
+          placeholder={"One per line, e.g.\nPriyamvada Kothandaraman\nZyntrexa Labs"}
+          spellCheck={false}
+          aria-describedby="glossary-hint"
+        />
+        <div className="glossary-row">
+          <p id="glossary-hint" className="muted small">
+            Names and terms kept as written, up to 100.
+            {live ? " Speech recognition picks up changes the next time you press Start." : ""}
+          </p>
+          <button type="submit" className="secondary" disabled={!dirty || status === "saving"}>
+            {status === "saving" ? "Saving…" : "Save"}
+          </button>
+        </div>
+        <p className="small" role="status" aria-live="polite">
+          {status === "saved" ? `Saved ${savedCount} term${savedCount === 1 ? "" : "s"}.` : ""}
+          {status === "error" ? <span className="error">Could not save. Try again.</span> : ""}
+        </p>
+      </form>
+    </section>
   );
 }
 
