@@ -54,6 +54,22 @@ export function demoRoomFields() {
   };
 }
 
+// One-off upgrade: rooms keep the language list they were created with, so
+// the demo room made before the eight-language change needs this.
+//   npx convex run demo:syncLangs
+export const syncLangs = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const room = await ctx.db
+      .query("rooms")
+      .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+      .unique();
+    if (!room) return null;
+    await ctx.db.patch(room._id, { langs: [...LANGS] });
+    return [...LANGS];
+  },
+});
+
 // Idempotent: creates the demo room on first hit, returns it after that.
 export const ensure = mutation({
   args: {},
