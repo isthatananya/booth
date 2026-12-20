@@ -10,6 +10,7 @@
 
 import type * as captions from "../captions.js";
 import type * as demo from "../demo.js";
+import type * as langs from "../langs.js";
 import type * as questions from "../questions.js";
 import type * as rooms from "../rooms.js";
 import type * as segments from "../segments.js";
@@ -24,6 +25,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   captions: typeof captions;
   demo: typeof demo;
+  langs: typeof langs;
   questions: typeof questions;
   rooms: typeof rooms;
   segments: typeof segments;
