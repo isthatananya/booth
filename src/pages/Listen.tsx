@@ -145,15 +145,21 @@ function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
   if (s && s.e2eN > 0) {
     return (
       <span className="muted small lat-line">
-        {`mic→screen ~${fmtMs(s.e2eMedianMs)} p50 · ${fmtMs(s.e2eP90Ms)} p90 (n=${s.e2eN}) · ${models}`}
+        {`mic→screen ~${fmtMs(s.e2eMedianMs)} p50 · ${fmtMs(s.e2eP90Ms)} p90 (n=${s.e2eN})`}
+        <span className="lat-models">{` · ${models}`}</span>
       </span>
     );
   }
   return (
     <span className="muted small lat-line">
-      {s?.n
-        ? `~${fmtMs(s.medianMs)} median · ${fmtMs(s.p90Ms)} p90 (ASR→caption) · ${models}`
-        : "waiting for captions"}
+      {s?.n ? (
+        <>
+          {`~${fmtMs(s.medianMs)} median · ${fmtMs(s.p90Ms)} p90 (ASR→caption)`}
+          <span className="lat-models">{` · ${models}`}</span>
+        </>
+      ) : (
+        "waiting for captions"
+      )}
     </span>
   );
 }
@@ -161,16 +167,48 @@ function LatencyLine({ roomId }: { roomId: Id<"rooms"> }) {
 function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mode: "fast" | "standard" }) {
   const caps = useQuery(api.captions.forRoom, { roomId, lang, mode });
   const reportRender = useMutation(api.captions.reportRender);
+  const listRef = useRef<HTMLElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const reportedFirst = useRef<Set<string>>(new Set());
   const reportedFinal = useRef<Set<string>>(new Set());
-  // Block body on purpose: scrollIntoView can return a Promise, which an
-  // effect must never return as its cleanup.
-  useEffect(() => {
+  // Follow new captions only while the reader is at the bottom. Scrolling up
+  // to re-read stops the auto-scroll; scrolling back to the bottom resumes it.
+  const following = useRef(true);
+  const autoScrolling = useRef(false);
+  const autoScrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+
+  function scrollToLatest() {
+    autoScrolling.current = true;
+    clearTimeout(autoScrollTimer.current);
+    autoScrollTimer.current = setTimeout(() => {
+      autoScrolling.current = false;
+    }, 700);
     // Smooth scrolling only for people who have not asked for reduced motion.
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     end.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
+  }
+  // Block body on purpose: scrollIntoView can return a Promise, which an
+  // effect must never return as its cleanup.
+  useEffect(() => {
+    if (following.current) scrollToLatest();
   }, [caps]);
+  useEffect(() => () => clearTimeout(autoScrollTimer.current), []);
+
+  function onScroll() {
+    if (autoScrolling.current) return; // ignore scroll events caused by our own scroll
+    const el = listRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    following.current = nearBottom;
+    setAwayFromBottom(!nearBottom);
+  }
+  function resumeFollowing() {
+    following.current = true;
+    setAwayFromBottom(false);
+    scrollToLatest();
+  }
+
   // True end-to-end: report the browser-clock difference from the moment the
   // window's audio left the mic to the moment its caption renders here — once
   // for the first render (draft or final) and once for the final text.
@@ -188,22 +226,29 @@ function Captions({ roomId, lang, mode }: { roomId: Id<"rooms">; lang: Lang; mod
     }
   }, [caps, reportRender]);
   return (
-    <section className="captions" lang={lang} dir={dirOf(lang)} aria-live="polite">
-      {caps?.length ? (
-        caps.map((c) => (
-          <div key={c._id} className={`cap ${c.final ? "final" : "draft"}`}>
-            <p>{c.text}</p>
-            <span className="meta">
-              {c.e2eMs != null ? `e2e ${fmtMs(c.e2eMs)}` : fmtMs(c.delayMs)} ·{" "}
-              {c.model.replace(/^accounts\/[^/]+\/models\//, "")}
-            </span>
-          </div>
-        ))
-      ) : (
-        <p className="muted waiting">Waiting for the speaker...</p>
+    <div className="captions-wrap">
+      <section ref={listRef} className="captions" lang={lang} dir={dirOf(lang)} aria-live="polite" onScroll={onScroll}>
+        {caps?.length ? (
+          caps.map((c) => (
+            <div key={c._id} className={`cap ${c.final ? "final" : "draft"}`}>
+              <p>{c.text}</p>
+              <span className="meta">
+                {c.e2eMs != null ? `e2e ${fmtMs(c.e2eMs)}` : fmtMs(c.delayMs)} ·{" "}
+                {c.model.replace(/^accounts\/[^/]+\/models\//, "")}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="muted waiting">Waiting for the speaker...</p>
+        )}
+        <div ref={end} />
+      </section>
+      {awayFromBottom && (
+        <button type="button" className="live-jump" onClick={resumeFollowing}>
+          Jump to latest
+        </button>
       )}
-      <div ref={end} />
-    </section>
+    </div>
   );
 }
 
@@ -242,7 +287,10 @@ function Ask({ slug, lang }: { slug: string; lang: Lang }) {
         dir={dirOf(lang)}
         maxLength={500}
       />
-      <button disabled={!text.trim()}>{sent ? "✓" : "Ask"}</button>
+      <button disabled={!text.trim()}>Ask</button>
+      <span className="ask-sent" role="status">
+        {sent ? "Question sent" : ""}
+      </span>
     </form>
   );
 }

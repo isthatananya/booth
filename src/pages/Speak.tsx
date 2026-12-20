@@ -14,15 +14,31 @@ export default function Speak({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const mic = useRef<{ stop(): void } | null>(null);
   const [bigQr, setBigQr] = useState(false);
+  const qrTrigger = useRef<HTMLButtonElement>(null);
+  const qrClose = useRef<HTMLButtonElement>(null);
+  const qrWasOpen = useRef(false);
 
   useEffect(() => () => mic.current?.stop(), []);
+  // Full-screen QR dialog: Escape closes, Tab stays inside, focus moves to
+  // Close on open and back to the trigger on close. The page behind is inert.
   useEffect(() => {
-    if (!bigQr) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setBigQr(false);
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
+    if (bigQr) {
+      qrWasOpen.current = true;
+      qrClose.current?.focus();
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") setBigQr(false);
+        else if (e.key === "Tab") {
+          e.preventDefault(); // Close is the dialog's only control
+          qrClose.current?.focus();
+        }
+      };
+      addEventListener("keydown", onKey);
+      return () => removeEventListener("keydown", onKey);
+    }
+    if (qrWasOpen.current) {
+      qrWasOpen.current = false;
+      qrTrigger.current?.focus();
+    }
   }, [bigQr]);
 
   if (room === undefined) return <main className="center muted">Loading...</main>;
@@ -63,35 +79,37 @@ export default function Speak({ slug }: { slug: string }) {
 
   return (
     <main className="speak">
-      <header className="speak-head">
-        <div>
-          <h1>{room.name}</h1>
-          <p className="muted">
-            Listeners scan the code or open <a href={listenUrl}>{listenUrl.replace(/^https?:\/\//, "")}</a>
-          </p>
-        </div>
-        <button className={`mic ${live}`} onClick={toggle} disabled={live === "connecting"}>
-          {live === "off" ? "Start" : live === "connecting" ? "Connecting..." : "Stop"}
-        </button>
-      </header>
-      {error && <p className="error">{error}</p>}
-
-      <div className="speak-grid">
-        <section className="qr">
-          <QRCodeSVG value={listenUrl} size={220} marginSize={2} title={`Join ${room.name}`} />
-          <p className="room-code">
-            Code <strong>{slug}</strong>
-          </p>
-          <button type="button" className="secondary" onClick={() => setBigQr(true)}>
-            Show full screen
+      <div inert={bigQr || undefined}>
+        <header className="speak-head">
+          <div>
+            <h1>{room.name}</h1>
+            <p className="muted">
+              Listeners scan the code or open <a href={listenUrl}>{listenUrl.replace(/^https?:\/\//, "")}</a>
+            </p>
+          </div>
+          <button className={`mic ${live}`} onClick={toggle} disabled={live === "connecting"}>
+            {live === "off" ? "Start" : live === "connecting" ? "Connecting..." : "Stop"}
           </button>
-          <p className="muted">{room.langs.map((l) => LANGS.find((x) => x.code === l)?.en).join(" · ")}</p>
-        </section>
-        <LagMeter roomId={room._id} />
-        <Transcript roomId={room._id} />
-        <Questions roomId={room._id} />
-        <Glossary slug={slug} speakerKey={key} saved={room.glossary} live={live !== "off"} />
-        <Export roomId={room._id} roomName={room.name} slug={slug} live={live !== "off"} />
+        </header>
+        {error && <p className="error">{error}</p>}
+
+        <div className="speak-grid">
+          <section className="qr">
+            <QRCodeSVG value={listenUrl} size={220} marginSize={2} title={`Join ${room.name}`} />
+            <p className="room-code">
+              Code <strong>{slug}</strong>
+            </p>
+            <button ref={qrTrigger} type="button" className="secondary" onClick={() => setBigQr(true)}>
+              Show full screen
+            </button>
+            <p className="muted">{room.langs.map((l) => LANGS.find((x) => x.code === l)?.en).join(" · ")}</p>
+          </section>
+          <LagMeter roomId={room._id} />
+          <Transcript roomId={room._id} />
+          <Questions roomId={room._id} />
+          <Glossary slug={slug} speakerKey={key} saved={room.glossary} live={live !== "off"} />
+          <Export roomId={room._id} roomName={room.name} slug={slug} live={live !== "off"} />
+        </div>
       </div>
 
       {bigQr && (
@@ -108,7 +126,7 @@ export default function Speak({ slug }: { slug: string }) {
             <p className="qr-big-code">
               or enter code <strong>{slug}</strong> on {location.host}
             </p>
-            <button type="button" autoFocus onClick={() => setBigQr(false)}>
+            <button ref={qrClose} type="button" onClick={() => setBigQr(false)}>
               Close
             </button>
           </div>
@@ -179,7 +197,11 @@ function Glossary({
         </div>
         <p className="small" role="status" aria-live="polite">
           {status === "saved" ? `Saved ${savedCount} term${savedCount === 1 ? "" : "s"}.` : ""}
-          {status === "error" ? <span className="error">Could not save. Try again.</span> : ""}
+          {status === "error" ? (
+            <span className="error">Could not save the glossary. Check your connection and try again.</span>
+          ) : (
+            ""
+          )}
         </p>
       </form>
     </section>
