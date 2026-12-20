@@ -81,7 +81,9 @@ through the relay like the browser worklet and prints the transcript and timings
 
 | STT | captions | mic→screen p50 | p90 | final-text render p50 | p90 | avg words/caption |
 |---|---|---|---|---|---|---|
-| **AssemblyAI Universal-Streaming (default)** | 29 turns | **940 ms** | **1623 ms** | **1403 ms** | 2445 ms | 19.0 |
+| **AssemblyAI + streamed translation, relay in US East (current)** | 28 turns | **883 ms** | **1368 ms** | **1223 ms** | 2326 ms | 20.8 |
+| AssemblyAI + streamed translation, relay in Amsterdam | 28 turns | 987 ms | 1854 ms | 1455 ms | 2538 ms | 19.8 |
+| AssemblyAI, one-shot translation, relay in Amsterdam | 29 turns | 940 ms | 1623 ms | 1403 ms | 2445 ms | 19.0 |
 | Modal faster-whisper, 1.5 s / 0.5 s windows | 100 chunks | 1748 ms | 2926 ms | 2943 ms | 3246 ms | 5.0 |
 | Modal faster-whisper, 1.0 s / 0.3 s windows | 100 chunks | 1587 ms | 2437 ms | 2390 ms | 2482 ms | 3.3 |
 
@@ -93,7 +95,8 @@ The listener latency line shows the measured mic→screen p50/p90 over the last 
 
 - **Convex**: cloud dev deployment `effervescent-pigeon-45` (`https://effervescent-pigeon-45.convex.cloud`).
   Deploy with `npx convex deploy` (deploy key) or `npx convex dev` once logged in.
-- **Relay**: Railway service `relay` in project `booth-relay` →
+- **Relay**: Railway service `relay` in project `booth-relay`, region US East (`us-east4-eqdc4a`,
+  next to Convex; measured faster than Amsterdam) →
   `wss://relay-production-068cc1ea.up.railway.app` (root `relay/`, start `node server.js`; env
   `CONVEX_URL`, `STT_PROVIDER=assemblyai`, `ASSEMBLYAI_API_KEY`, `MODAL_STT_URL` (kept for the
   fallback flag), `PORT=8787`, `ALLOWED_ORIGINS=<frontend origin>`).
