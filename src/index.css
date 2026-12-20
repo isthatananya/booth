@@ -138,6 +138,9 @@ button.secondary { background: transparent; color: var(--ink); border: 1px solid
 /* Narrow phones: compact header rows so the bar stays under 100px at 320px.
    The model list is secondary and hidden here; the main latency number stays. */
 @media (max-width: 520px) {
+  .speak-head { flex-wrap: wrap; }
+  .speak-head > div { min-width: 0; }
+  .mic { min-width: 0; }
   .listen-head { padding: 8px 10px; gap: 6px 8px; }
   .head-id { flex: 1 1 100%; }
   .head-ctl { flex: 1 1 100%; flex-wrap: wrap; gap: 4px; }
