@@ -135,6 +135,16 @@ button.secondary { background: transparent; color: var(--ink); border: 1px solid
 .waiting { text-align: center; margin-top: 30vh; }
 .ask { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
 .ask input { flex: 1; }
+/* Catch me up: button row under the header, floating panel over the captions */
+.catchup { position: relative; z-index: 4; display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+.catchup-btn { background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0.45rem 0.85rem; font-size: 0.85rem; min-height: 40px; }
+.catchup-panel { position: absolute; top: calc(100% + 4px); inset-inline-end: 12px; width: min(360px, calc(100vw - 24px)); max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.28); z-index: 6; }
+.catchup-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.catchup-head strong { font-size: 0.9rem; }
+.catchup-close { padding: 0.35rem 0.6rem; font-size: 0.8rem; min-height: 36px; background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
+.catchup-list { margin: 0; padding-inline-start: 1.1em; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; font-size: 0.95rem; }
+.catchup-loading, .catchup-msg, .catchup-error { margin: 0; font-size: 0.92rem; }
+.catchup-error { color: var(--err); }
 /* Narrow phones: compact header rows so the bar stays under 100px at 320px.
    The model list is secondary and hidden here; the main latency number stays. */
 @media (max-width: 520px) {

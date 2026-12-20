@@ -9,6 +9,7 @@
  */
 
 import type * as captions from "../captions.js";
+import type * as catchup from "../catchup.js";
 import type * as demo from "../demo.js";
 import type * as langs from "../langs.js";
 import type * as questions from "../questions.js";
@@ -24,6 +25,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   captions: typeof captions;
+  catchup: typeof catchup;
   demo: typeof demo;
   langs: typeof langs;
   questions: typeof questions;

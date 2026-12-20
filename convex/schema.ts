@@ -76,6 +76,16 @@ export default defineSchema({
     lastSeen: v.number(),
   }).index("by_room_lang", ["roomId", "lang"]),
 
+  // "Catch me up" summaries: the last 5 minutes of final captions as 3 to 5
+  // bullets, cached per room and language for 30 seconds.
+  catchUpCache: defineTable({
+    roomId: v.id("rooms"),
+    lang,
+    bullets: v.array(v.string()),
+    message: v.string(), // set instead of bullets when there is little to summarize
+    createdAt: v.number(),
+  }).index("by_room_lang", ["roomId", "lang"]),
+
   questions: defineTable({
     roomId: v.id("rooms"),
     lang,

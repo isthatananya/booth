@@ -92,9 +92,119 @@ export default function Listen({ slug }: { slug: string }) {
           <DownloadOwn roomId={room._id} roomName={room.name} slug={slug} lang={lang} />
         </div>
       </header>
+      <CatchUp roomId={room._id} lang={lang} />
       <Captions roomId={room._id} lang={lang} mode={mode} />
       <Ask slug={slug} lang={lang} />
     </main>
+  );
+}
+
+// "Catch me up": the last 5 minutes as 3 to 5 bullets in the listener's
+// language. The panel floats over the top of the captions, so the live list
+// keeps updating and scrolling underneath it; closing it changes nothing there.
+const CATCHUP: Record<Lang, { label: string; loading: string; close: string; error: string }> = {
+  hi: { label: "अब तक का सार", loading: "सार बन रहा है…", close: "बंद करें", error: "सार नहीं बन सका। फिर से कोशिश करें।" },
+  bn: { label: "এখন পর্যন্ত সারসংক্ষেপ", loading: "সারসংক্ষেপ তৈরি হচ্ছে…", close: "বন্ধ করুন", error: "সারসংক্ষেপ তৈরি করা যায়নি। আবার চেষ্টা করুন।" },
+  ta: { label: "இதுவரை சுருக்கம்", loading: "சுருக்கம் தயாராகிறது…", close: "மூடு", error: "சுருக்கம் உருவாக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்." },
+  te: { label: "ఇప్పటివరకు సారాంశం", loading: "సారాంశం తయారవుతోంది…", close: "మూసివేయి", error: "సారాంశం తయారు చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి." },
+  mr: { label: "आतापर्यंतचा सारांश", loading: "सारांश तयार होत आहे…", close: "बंद करा", error: "सारांश तयार झाला नाही. पुन्हा प्रयत्न करा." },
+  es: { label: "Ponme al día", loading: "Resumiendo…", close: "Cerrar", error: "No se pudo resumir. Inténtalo de nuevo." },
+  fr: { label: "Faire le point", loading: "Résumé en cours…", close: "Fermer", error: "Impossible de résumer. Réessayez." },
+  ar: { label: "لخّص لي ما فات", loading: "جارٍ إعداد الملخص…", close: "إغلاق", error: "تعذّر إعداد الملخص. حاول مرة أخرى." },
+};
+
+type CatchUpResult = { bullets: string[]; message: string; error?: string };
+
+function CatchUp({ roomId, lang }: { roomId: Id<"rooms">; lang: Lang }) {
+  const catchUp = useAction(api.catchup.catchUp);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [res, setRes] = useState<CatchUpResult | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const s = CATCHUP[lang];
+
+  function close() {
+    setOpen(false);
+    setLoading(false);
+    btnRef.current?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setLoading(false);
+        btnRef.current?.focus({ preventScroll: true });
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [open]);
+
+  async function run() {
+    setOpen(true);
+    setLoading(true);
+    setRes(null);
+    const t0 = performance.now();
+    try {
+      const r = (await catchUp({ roomId, lang })) as CatchUpResult & { cached: boolean; ms: number };
+      console.log(
+        `catchUp ${lang}: ${Math.round(performance.now() - t0)} ms client, ${r.ms} ms server, cached=${r.cached}, bullets=${r.bullets.length}`,
+      );
+      setRes({ bullets: r.bullets, message: r.message, error: r.error });
+    } catch (e) {
+      console.error("catchUp failed", e);
+      setRes({ bullets: [], message: "", error: "summary" });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="catchup">
+      <button
+        ref={btnRef}
+        type="button"
+        className="catchup-btn"
+        onClick={run}
+        disabled={loading}
+        aria-expanded={open}
+        aria-controls="catchup-panel"
+      >
+        {s.label}
+      </button>
+      {open && (
+        <div id="catchup-panel" className="catchup-panel" role="dialog" aria-label={s.label} dir={dirOf(lang)} lang={lang}>
+          <div className="catchup-head">
+            <strong>{s.label}</strong>
+            <button ref={closeRef} type="button" className="catchup-close" onClick={close}>
+              {s.close}
+            </button>
+          </div>
+          {loading ? (
+            <p className="catchup-loading" role="status">
+              {s.loading}
+            </p>
+          ) : res?.error ? (
+            <p className="catchup-error" role="status">
+              {s.error}
+            </p>
+          ) : res?.bullets.length ? (
+            <ul className="catchup-list">
+              {res.bullets.map((b, i) => (
+                <li key={i}>{b}</li>
+              ))}
+            </ul>
+          ) : res?.message ? (
+            <p className="catchup-msg" role="status">
+              {res.message}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 

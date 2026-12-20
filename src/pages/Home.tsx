@@ -393,6 +393,10 @@ export default function Home() {
               <p>Listener questions are translated to English for the speaker.</p>
             </div>
             <div className="lp-feat">
+              <h3>Catch me up</h3>
+              <p>Join late and get the last five minutes as 3 to 5 short bullets in your language.</p>
+            </div>
+            <div className="lp-feat">
               <h3>Transcript export</h3>
               <p>Download the talk as text in any room language.</p>
             </div>

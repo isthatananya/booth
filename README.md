@@ -47,6 +47,9 @@ relay -> Convex segments.ingest (versioned) -> translate action (Fireworks, mode
 ```
 
 - A changing segment is retranslated every 3 new words, and once more when final.
+- **Catch me up**: a listener who joins late taps one button near the top of the listener page and gets
+  the last 5 minutes of final captions as 3 to 5 short bullets in their own language (Fireworks
+  `deepseek-v4p1-flash-1214-ultrafast`); cached per room and language for 30 s; works in the demo room too.
 - AssemblyAI: each turn is a segment; partials update it as a draft, `end_of_turn` finalizes it.
   (`STT_PROVIDER=modal|groq|faster-whisper` chunk STT: a chunk is final when the next chunk arrives,
   when it is unchanged for 1.5 s, or when the stream stops. `STT_PROVIDER=fireworks` keeps the old
